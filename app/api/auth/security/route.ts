@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import { hashPassword, verifyPassword } from '@/lib/auth';
 import { getAuthenticatedUserId } from '@/lib/session';
 import User from '@/models/User';
+import { QUARTER_HOUR, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,15 @@ export async function PUT(req: NextRequest) {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(
+      userId,
+      'security',
+      10,
+      QUARTER_HOUR,
+      'Too many security changes. Try again later.'
+    );
+    if (userLimited) return userLimited;
 
     const { currentPassword, newPassword, recoveryPin, securityAnswer } = await req.json();
 

@@ -17,7 +17,7 @@ import { buttonVariants } from '@/components/ui/button';
 import BrandMark from '@/app/components/BrandMark';
 import CreatorCredit from '@/app/components/CreatorCredit';
 import PersonAvatar from '@/app/components/PersonAvatar';
-import { SITE_CREATOR } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE } from '@/lib/seo';
 import {
   Trip,
   TripSettlement,
@@ -307,7 +307,7 @@ export default function SharedTripClient({ token }: { token: string }) {
             <div className="min-w-0">
               <p className="text-sm font-bold truncate">{trip.name}</p>
               <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                Shared by {ownerName} · Udharwale by {SITE_CREATOR}
+                Shared by {ownerName} · Udharwale by {SITE_CREATOR} · {SITE_HANDLE}
               </p>
             </div>
           </div>

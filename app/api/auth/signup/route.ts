@@ -5,6 +5,7 @@ import { hashPassword } from '@/lib/auth';
 import { normalizePhone } from '@/lib/phone';
 import { seedSampleDataForUser } from '@/lib/seed-sample-data';
 import { normalizeAvatarSeed, randomAvatarPreset } from '@/lib/avatar-presets';
+import { HOUR, rateLimitIdentifier } from '@/lib/api-rate-limit';
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,7 +17,24 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const emailLimited = rateLimitIdentifier(
+      'signup-email',
+      normalizedEmail,
+      5,
+      HOUR,
+      'Too many signup attempts for this email. Try again later.'
+    );
+    if (emailLimited) return emailLimited;
+
     const normalizedPhone = normalizePhone(phone);
+    const phoneLimited = rateLimitIdentifier(
+      'signup-phone',
+      normalizedPhone,
+      5,
+      HOUR,
+      'Too many signup attempts for this phone. Try again later.'
+    );
+    if (phoneLimited) return phoneLimited;
 
     if (normalizedPhone.length < 8) {
       return NextResponse.json({ error: 'Enter a valid phone number' }, { status: 400 });

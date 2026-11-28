@@ -8,6 +8,7 @@ import {
   snapshotTx,
   toOwnerType,
 } from '@/lib/ledger-access';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,15 @@ export async function POST(
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(
+      userId,
+      'tx-create',
+      60,
+      MINUTE,
+      'Too many entries added. Slow down a bit.'
+    );
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const { id } = await params;

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import { getAuthenticatedUserId } from '@/lib/session';
 import { claimMatchingContacts } from '@/lib/ledger-access';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,15 @@ export async function POST() {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(
+      userId,
+      'claim-matches',
+      15,
+      MINUTE,
+      'Too many claim scans. Try again shortly.'
+    );
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const result = await claimMatchingContacts(userId);

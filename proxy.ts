@@ -1,22 +1,12 @@
-import { NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { NextResponse, type NextRequest } from 'next/server';
+import { rateLimitApiRequest } from '@/lib/api-rate-limit';
 
-export const proxy = auth((request) => {
-  const session = request.auth;
-  const isAuthPage = request.nextUrl.pathname.startsWith('/login') || request.nextUrl.pathname.startsWith('/signup') || request.nextUrl.pathname.startsWith('/forgot-password');
-  const isDashboardPage = request.nextUrl.pathname.startsWith('/dashboard');
-
-  if (isDashboardPage && !session) {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  if (isAuthPage && session) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
-  }
-
+export function proxy(req: NextRequest) {
+  const limited = rateLimitApiRequest(req);
+  if (limited) return limited;
   return NextResponse.next();
-});
+}
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/login', '/signup', '/forgot-password'],
+  matcher: '/api/:path*',
 };

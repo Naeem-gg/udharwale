@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import Trip from '@/models/Trip';
 import { getAuthenticatedUserId } from '@/lib/session';
 import { buildShareToken, isLegacyShareToken, tripSharePath } from '@/lib/share-slug';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,9 @@ export async function POST(
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(userId, 'create-trip-share', 30, MINUTE);
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const { id } = await params;

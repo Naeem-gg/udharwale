@@ -1,4 +1,4 @@
-import { SITE_CREATOR, SITE_NAME } from '@/lib/seo';
+import { SITE_CREATOR, SITE_CREATOR_LINE, SITE_HANDLE, SITE_NAME } from '@/lib/seo';
 import { cn } from '@/lib/utils';
 
 type CreatorCreditProps = {
@@ -9,7 +9,7 @@ type CreatorCreditProps = {
   withProduct?: boolean;
 };
 
-/** Consistent “Naeem Navjivan” credit across marketing + app chrome. */
+/** Consistent maker credit — Naeem Navjivan / Naeem9g1 — across marketing + app chrome. */
 export default function CreatorCredit({
   variant = 'compact',
   className,
@@ -23,7 +23,7 @@ export default function CreatorCredit({
           className
         )}
       >
-        By {SITE_CREATOR}
+        By {SITE_CREATOR} · {SITE_HANDLE}
       </p>
     );
   }
@@ -32,7 +32,7 @@ export default function CreatorCredit({
     return (
       <span className={cn('font-semibold', className)}>
         {withProduct ? `${SITE_NAME} · ` : ''}
-        {SITE_CREATOR}
+        {SITE_CREATOR_LINE}
       </span>
     );
   }
@@ -41,11 +41,16 @@ export default function CreatorCredit({
     <p className={cn('text-[11px] text-center text-muted-foreground', className)}>
       {withProduct ? (
         <>
-          {SITE_NAME} by <span className="font-semibold text-primary">{SITE_CREATOR}</span>
+          {SITE_NAME} by{' '}
+          <span className="font-semibold text-primary">{SITE_CREATOR}</span>
+          <span className="mx-1 opacity-50">·</span>
+          <span className="font-semibold text-primary">{SITE_HANDLE}</span>
         </>
       ) : (
         <>
           Built by <span className="font-semibold text-primary">{SITE_CREATOR}</span>
+          <span className="mx-1 opacity-50">·</span>
+          <span className="font-semibold text-primary">{SITE_HANDLE}</span>
         </>
       )}
     </p>

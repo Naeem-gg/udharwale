@@ -6,6 +6,7 @@ import { getAuthenticatedUserId } from '@/lib/session';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeAvatarSeed } from '@/lib/avatar-presets';
 import { isValidUpiId, normalizeUpiId } from '@/lib/upi';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,9 @@ export async function GET() {
     if (!userId) {
       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(userId, 'auth-me-read', 120, MINUTE);
+    if (userLimited) return userLimited;
 
     // Prefer DB profile (includes phone). If Mongo is cold/slow, fall back to JWT
     // so the app shell isn't blocked for 5–10s.
@@ -62,6 +66,15 @@ export async function PATCH(req: NextRequest) {
     if (!userId) {
       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(
+      userId,
+      'auth-me-write',
+      30,
+      MINUTE,
+      'Too many profile updates. Try again shortly.'
+    );
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const body = await req.json();

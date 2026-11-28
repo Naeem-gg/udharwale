@@ -1,9 +1,9 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { ImageResponse } from 'next/og';
-import { SITE_CREATOR, SITE_NAME } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE, SITE_NAME } from '@/lib/seo';
 
-export const alt = `${SITE_NAME} by ${SITE_CREATOR} — Digital Khata`;
+export const alt = `${SITE_NAME} by ${SITE_CREATOR} · ${SITE_HANDLE} — Digital Khata`;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -73,7 +73,7 @@ export default async function Image() {
             textTransform: 'uppercase',
           }}
         >
-          {`By ${SITE_CREATOR}`}
+          {`By ${SITE_CREATOR} · ${SITE_HANDLE}`}
         </div>
       </div>
     ),

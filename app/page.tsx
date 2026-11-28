@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import AppDoor from '@/app/components/AppDoor';
 import BrandMark from '@/app/components/BrandMark';
 import CreatorCredit from '@/app/components/CreatorCredit';
-import { SITE_CREATOR, SITE_NAME } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE, SITE_NAME } from '@/lib/seo';
 
 export default async function LandingPage() {
   // JWT only — no MongoDB round-trip, so CTAs render on first paint
@@ -23,7 +23,7 @@ export default async function LandingPage() {
               size={36}
               withName
               priority
-              subtitle={<span className="text-[10px] font-semibold text-primary">by {SITE_CREATOR}</span>}
+              subtitle={<span className="text-[10px] font-semibold text-primary">by {SITE_CREATOR} · {SITE_HANDLE}</span>}
             />
             {isLoggedIn ? (
               <Link href="/dashboard" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
@@ -87,7 +87,7 @@ export default async function LandingPage() {
               </Link>
             </div>
             <p>
-              © 2026 {SITE_NAME} · {SITE_CREATOR}
+              © 2026 {SITE_NAME} · {SITE_CREATOR} · {SITE_HANDLE}
             </p>
           </footer>
         </div>

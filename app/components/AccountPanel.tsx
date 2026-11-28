@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, type ReactNode, type RefObject } from 'react';
-import { ArrowLeft, ChevronRight, LogOut, Smartphone } from 'lucide-react';
+import { ArrowLeft, ChevronRight, LogOut, Share2, Smartphone } from 'lucide-react';
 import BrandMark from '@/app/components/BrandMark';
 import PersonAvatar from '@/app/components/PersonAvatar';
 import { Switch } from '@/components/ui/switch';
-import { SITE_CREATOR, SITE_NAME } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE, SITE_NAME } from '@/lib/seo';
 import type { ModeType } from './types';
 
 type SecurityType = 'password' | 'pin' | 'answer';
@@ -38,6 +38,7 @@ type Props = {
   onRestoreClick: () => void;
   onRestoreFile: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onCopySummary: () => void;
+  onShareApp: () => void;
   onOpenSecurity: (type: SecurityType) => void;
   hasSampleData: boolean;
   onClearSample: () => void;
@@ -157,6 +158,7 @@ export default function AccountPanel({
   onRestoreClick,
   onRestoreFile,
   onCopySummary,
+  onShareApp,
   onOpenSecurity,
   hasSampleData,
   onClearSample,
@@ -302,6 +304,33 @@ export default function AccountPanel({
                   </button>
                 </div>
               </header>
+
+              <button
+                type="button"
+                onClick={onShareApp}
+                className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.99] transition-transform"
+                style={{
+                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary) 14%, var(--bg-surface)) 0%, var(--bg-surface) 100%)',
+                  border: '1px solid color-mix(in srgb, var(--primary) 28%, var(--border-soft))',
+                }}
+              >
+                <span
+                  className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0"
+                  style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }}
+                  aria-hidden
+                >
+                  <Share2 className="w-4 h-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Share {SITE_NAME}
+                  </span>
+                  <span className="block text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Invite friends via WhatsApp, Messages, or copy link
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-faint)' }} />
+              </button>
 
               {/* Look & feel */}
               <section className="space-y-2.5">
@@ -453,6 +482,9 @@ export default function AccountPanel({
                 </p>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   by {SITE_CREATOR}
+                </p>
+                <p className="text-[11px] font-bold" style={{ color: 'var(--primary)' }}>
+                  {SITE_HANDLE}
                 </p>
               </footer>
             </div>

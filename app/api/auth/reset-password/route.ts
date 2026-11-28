@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import User from '@/models/User';
 import { hashPassword, verifyPassword } from '@/lib/auth';
+import { QUARTER_HOUR, rateLimitIdentifier } from '@/lib/api-rate-limit';
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,6 +18,15 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const emailLimited = rateLimitIdentifier(
+      'reset-password-email',
+      normalizedEmail,
+      5,
+      QUARTER_HOUR,
+      'Too many password reset attempts for this account. Try again later.'
+    );
+    if (emailLimited) return emailLimited;
+
     const user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {

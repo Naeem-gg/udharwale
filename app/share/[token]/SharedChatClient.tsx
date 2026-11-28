@@ -9,7 +9,7 @@ import PersonAvatar from '@/app/components/PersonAvatar';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import CreatorCredit from '@/app/components/CreatorCredit';
-import { SITE_CREATOR } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE } from '@/lib/seo';
 
 type SharedTx = {
   id: string;
@@ -175,7 +175,7 @@ export default function SharedChatClient({ token }: { token: string }) {
             className="min-w-0"
             subtitle={
               <p className="text-[10px] mt-0.5 font-semibold truncate" style={{ color: 'var(--text-muted)' }}>
-                by {SITE_CREATOR}
+                by {SITE_CREATOR} · {SITE_HANDLE}
                 {data ? ` · ${data.ownerName} · ${data.contactName}` : ''}
               </p>
             }

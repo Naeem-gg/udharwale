@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import BrandMark from '@/app/components/BrandMark';
 import { Card, CardContent } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
+import { SITE_CREATOR, SITE_HANDLE, SITE_NAME } from '@/lib/seo';
 
 interface LegalSection {
   title: string;
@@ -35,7 +36,9 @@ export default function LegalPage({
             size={40}
             withName
             subtitle={
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">By Naeem Navjivan</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">
+                By {SITE_CREATOR} · {SITE_HANDLE}
+              </p>
             }
           />
         </header>
@@ -64,7 +67,7 @@ export default function LegalPage({
             </div>
 
             <p className="mt-6 text-center text-xs font-semibold text-primary">
-              Udharwale by Naeem Navjivan
+              {SITE_NAME} by {SITE_CREATOR} · {SITE_HANDLE}
             </p>
           </CardContent>
         </Card>

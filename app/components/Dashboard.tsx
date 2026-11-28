@@ -12,8 +12,16 @@ import {
   LEDGER_CATEGORY_CONFIG,
 } from './types';
 import TripExpensesView from './TripExpensesView';
-import BillSplitView from './BillSplitView';
-import { SITE_CREDIT_LINE } from '@/lib/seo';
+import BillSplitViewClient from './BillSplitViewClient';
+import SharedToolsHub from './SharedToolsHub';
+import {
+  APP_SHARE_TEXT,
+  APP_SHARE_TITLE,
+  SITE_CREDIT_LINE,
+  SITE_URL,
+  getAppShareMessage,
+  getChatShareMessage,
+} from '@/lib/seo';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/app/theme-provider';
 import ConfirmDialog from './ConfirmDialog';
@@ -23,7 +31,6 @@ import ContactProfilePanel from './ContactProfilePanel';
 import AvatarPicker from './AvatarPicker';
 import PersonAvatar from './PersonAvatar';
 import { presetFromFallback, randomAvatarPreset, type AvatarPresetId } from '@/lib/avatar-presets';
-import ChatShareSheet from './ChatShareSheet';
 import TransactionShareSheet, {
   type TransactionSharePayload,
 } from './TransactionShareSheet';
@@ -35,6 +42,7 @@ import {
   readDashboardNav,
   replaceDashboardNav,
   type DashboardTab,
+  type SharedTool,
 } from '@/lib/dashboard-nav';
 import { useHistoryLayer } from '@/lib/useHistoryLayer';
 import {
@@ -107,6 +115,7 @@ export default function Dashboard() {
 
   // --- UI Navigation State ---
   const [activeTab, setActiveTab] = useState<ActiveTab>('ledgers');
+  const [sharedTool, setSharedTool] = useState<SharedTool | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'ledger'>('list'); // 'list' or 'ledger' for mobile
 
@@ -124,7 +133,6 @@ export default function Dashboard() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [isContactMenuOpen, setIsContactMenuOpen] = useState(false);
   const [profileContactId, setProfileContactId] = useState<string | null>(null);
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [txSharePayload, setTxSharePayload] = useState<TransactionSharePayload | null>(null);
   const [detailTx, setDetailTx] = useState<Transaction | null>(null);
   const [showBalances, setShowBalances] = useState(false);
@@ -149,6 +157,8 @@ export default function Dashboard() {
   const [contactAvatarSeed, setContactAvatarSeed] = useState<AvatarPresetId>('uw-a01');
   const [contactInitialBalance, setContactInitialBalance] = useState('');
   const [contactInitialType, setContactInitialType] = useState<'credit' | 'debit'>('credit');
+  const [showAddEmail, setShowAddEmail] = useState(false);
+  const [showAddOpeningBalance, setShowAddOpeningBalance] = useState(false);
   const [isImportingContacts, setIsImportingContacts] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [contactsSupported, setContactsSupported] = useState(false);
@@ -320,6 +330,7 @@ export default function Dashboard() {
   const applyDashboardNav = React.useCallback(() => {
     const nav = readDashboardNav();
     setActiveTab(nav.tab);
+    setSharedTool(nav.tab === 'shared' ? nav.tool : null);
     if (nav.contactId) {
       setSelectedContactId(nav.contactId);
       setMobileView('ledger');
@@ -369,12 +380,42 @@ export default function Dashboard() {
   const goToTab = React.useCallback((tab: DashboardTab) => {
     setActiveTab(tab);
     setMobileView('list');
+    setSharedTool(null);
     const current = readDashboardNav();
-    if (current.tab === tab && !current.contactId && !current.tripId) {
-      replaceDashboardNav({ tab, contactId: null, tripId: null });
+    const alreadyOnHub =
+      current.tab === tab && !current.contactId && !current.tripId && (tab !== 'shared' || !current.tool);
+    if (alreadyOnHub) {
+      replaceDashboardNav({ tab, contactId: null, tripId: null, tool: null });
     } else {
-      pushDashboardNav({ tab, contactId: null, tripId: null });
+      pushDashboardNav({ tab, contactId: null, tripId: null, tool: null });
     }
+  }, []);
+
+  const openSharedTool = React.useCallback((tool: SharedTool) => {
+    setActiveTab('shared');
+    setSharedTool(tool);
+    setMobileView('list');
+    const current = readDashboardNav();
+    if (current.tab === 'shared' && current.tool === tool && !current.tripId) {
+      replaceDashboardNav({ tab: 'shared', tool, contactId: null, tripId: null });
+    } else {
+      pushDashboardNav({ tab: 'shared', tool, contactId: null, tripId: null });
+    }
+  }, []);
+
+  const backToSharedHub = React.useCallback(() => {
+    const current = readDashboardNav();
+    if (
+      current.tab === 'shared' &&
+      (current.tool || current.tripId) &&
+      window.history.state &&
+      (window.history.state as { __uwNav?: boolean }).__uwNav
+    ) {
+      window.history.back();
+      return;
+    }
+    setSharedTool(null);
+    replaceDashboardNav({ tab: 'shared', tool: null, contactId: null, tripId: null });
   }, []);
 
   // Reset chat search when switching contacts
@@ -784,6 +825,8 @@ export default function Dashboard() {
         setContactAvatarSeed(randomAvatarPreset());
         setContactInitialBalance('');
         setContactInitialType('credit');
+        setShowAddEmail(false);
+        setShowAddOpeningBalance(false);
         setIsAddContactOpen(false);
         openContactChat(newContactId);
       } else {
@@ -843,7 +886,18 @@ export default function Dashboard() {
     }
   };
 
-  const handleImportContacts = async (multiple: boolean = false) => {
+  const openAddFriends = () => {
+    setIsAddContactOpen(true);
+    setImportStatus(null);
+    setContactAvatarSeed(randomAvatarPreset());
+    setShowAddEmail(false);
+    setShowAddOpeningBalance(false);
+    setContactEmail('');
+    setContactInitialBalance('');
+    setContactInitialType('credit');
+  };
+
+  const handleImportContacts = async () => {
     if (!('contacts' in navigator && 'ContactsManager' in window)) {
       setImportStatus({ type: 'error', message: 'Not supported on this browser.' });
       return;
@@ -854,14 +908,13 @@ export default function Dashboard() {
 
     try {
       const props = ['name', 'tel'];
-      const opts = { multiple };
-
       const supportedProps = await (navigator as any).contacts.getProperties();
       if (!supportedProps.includes('name') || !supportedProps.includes('tel')) {
-        throw new Error("Required contact properties not supported");
+        throw new Error('Required contact properties not supported');
       }
 
-      const importedContacts = await (navigator as any).contacts.select(props, opts);
+      // Always allow multi-select; user can still pick just one friend.
+      const importedContacts = await (navigator as any).contacts.select(props, { multiple: true });
 
       if (!importedContacts || importedContacts.length === 0) {
         setIsImportingContacts(false);
@@ -880,7 +933,7 @@ export default function Dashboard() {
             name: name,
             phone: phone.replace(/[^0-9+]/g, ''),
             transactions: [],
-            createdAt: new Date().toISOString()
+            createdAt: new Date().toISOString(),
           });
         }
       }
@@ -897,10 +950,15 @@ export default function Dashboard() {
         }
 
         saveContactsState([...newContacts, ...contacts]);
-        setImportStatus({ type: 'success', message: `Imported ${addedCount} contact(s) successfully!` });
-        if (addedCount > 0 && !multiple) {
+        setImportStatus({
+          type: 'success',
+          message: addedCount === 1 ? 'Added 1 friend.' : `Added ${addedCount} friends.`,
+        });
+        if (addedCount === 1) {
           setIsAddContactOpen(false);
           openContactChat(newContacts[0].id);
+        } else if (addedCount > 1) {
+          setIsAddContactOpen(false);
         }
       } else {
         setImportStatus({ type: 'error', message: 'Selected contacts must have a name and phone number.' });
@@ -908,7 +966,10 @@ export default function Dashboard() {
     } catch (err: any) {
       console.error('Contact import error:', err);
       if (err.name === 'SecurityError' || err.name === 'NotAllowedError') {
-        setImportStatus({ type: 'error', message: 'Permission denied or blocked. Enable contacts permission in browser settings.' });
+        setImportStatus({
+          type: 'error',
+          message: 'Permission denied or blocked. Enable contacts permission in browser settings.',
+        });
       } else {
         setImportStatus({ type: 'error', message: err.message || 'Unknown error occurred during import.' });
       }
@@ -1344,21 +1405,32 @@ export default function Dashboard() {
     );
   };
 
-  const buildLedgerMessage = (option: 'all' | 'gave' | 'got', shareUrl?: string) => {
+  const formatBalanceLine = (balance: number) => {
+    if (balance > 0) return `You need to give me ₹${balance.toLocaleString('en-IN')}`;
+    if (balance < 0) return `I need to give you ₹${Math.abs(balance).toLocaleString('en-IN')}`;
+    return 'All settled — nothing left to pay';
+  };
+
+  const buildBalanceShareMessage = (shareUrl?: string) => {
+    if (!selectedContact) return '';
+    const balance = getContactBalance(selectedContact);
+    let text = `Hi ${selectedContact.name},\n\n`;
+    text += `Between us right now:\n${formatBalanceLine(balance)}\n`;
+    if (shareUrl) text += `\nSee our chat here:\n${shareUrl}\n`;
+    text += `\n— Udharwale`;
+    return text;
+  };
+
+  const buildLedgerMessage = (shareUrl?: string) => {
     if (!selectedContact) return '';
 
     const balance = getContactBalance(selectedContact);
     const name = selectedContact.name;
-    let text = `Hi ${name},\n\nHere's what we have between us:\n\n`;
+    let text = `Hi ${name},\n\nHere's our full record:\n\n`;
 
-    const txsToShare = selectedContact.transactions
-      .filter((t) => {
-        if (option === 'all') return true;
-        if (option === 'gave') return t.type === 'gave';
-        if (option === 'got') return t.type === 'got';
-        return true;
-      })
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const txsToShare = [...selectedContact.transactions].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    );
 
     if (txsToShare.length === 0) {
       text += `Nothing listed yet.\n`;
@@ -1374,20 +1446,7 @@ export default function Dashboard() {
       });
     }
 
-    text += `\n`;
-    if (option === 'all') {
-      if (balance > 0) {
-        text += `Left to clear: You need to give me ₹${balance.toLocaleString('en-IN')}\n`;
-      } else if (balance < 0) {
-        text += `Left to clear: I need to give you ₹${Math.abs(balance).toLocaleString('en-IN')}\n`;
-      } else {
-        text += `All settled. Nothing left to pay.\n`;
-      }
-    } else if (option === 'gave') {
-      text += `These are the amounts I paid.\n`;
-    } else {
-      text += `These are the amounts you paid.\n`;
-    }
+    text += `\n${formatBalanceLine(balance)}\n`;
 
     if (shareUrl) {
       text += `\nOpen the full chat here:\n${shareUrl}\n`;
@@ -1407,6 +1466,25 @@ export default function Dashboard() {
       showToast('Could not copy message', 'error');
       return false;
     }
+  };
+
+  const handleShareApp = async () => {
+    const url = SITE_URL;
+    const message = getAppShareMessage(url);
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: APP_SHARE_TITLE,
+          text: APP_SHARE_TEXT,
+          url,
+        });
+        return;
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      console.error('Share app failed', err);
+    }
+    await copyTextToClipboard(message, 'Invite link copied — paste it anywhere');
   };
 
   const handleWhatsAppReminder = async (contactId?: string, dueLabel?: string) => {
@@ -1461,36 +1539,54 @@ export default function Dashboard() {
     }
   };
 
-  const handleShareLedger = async (option: 'all' | 'gave' | 'got', action: 'copy' | 'share' = 'share') => {
-    if (!selectedContact) return;
+  /** Share message body only — do not also pass `url` or apps paste the link twice. */
+  const sharePreparedText = async (title: string, text: string) => {
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title, text });
+      } else {
+        await copyTextToClipboard(text, 'Message copied — paste it anywhere');
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        console.error('Share failed', err);
+        showToast('Could not share message', 'error');
+      }
+    }
+  };
 
+  const handleShareChatLinkPromo = async (contactId?: string) => {
+    const contact =
+      (contactId ? contacts.find((c) => c.id === contactId) : null) || selectedContact;
+    if (!contact) return;
+    try {
+      const shareUrl = await getOrCreateShareUrl(contact.id);
+      const text = getChatShareMessage(shareUrl);
+      await sharePreparedText(`Chat with ${contact.name}`, text);
+    } catch (err) {
+      console.error(err);
+      showToast('Could not prepare chat link', 'error');
+    }
+  };
+
+  const handleShareBalance = async () => {
+    if (!selectedContact) return;
     try {
       const shareUrl = await getOrCreateShareUrl(selectedContact.id);
-      const text = buildLedgerMessage(option, shareUrl);
+      const text = buildBalanceShareMessage(shareUrl);
+      await sharePreparedText(`Balance with ${selectedContact.name}`, text);
+    } catch (err) {
+      console.error(err);
+      showToast('Could not prepare chat link', 'error');
+    }
+  };
 
-      if (action === 'copy') {
-        const ok = await copyTextToClipboard(text, 'Message copied — paste it in WhatsApp or anywhere');
-        if (ok) setIsShareModalOpen(false);
-        return;
-      }
-
-      try {
-        if (navigator.share) {
-          await navigator.share({
-            title: `Money record with ${selectedContact.name}`,
-            text,
-            url: shareUrl,
-          });
-        } else {
-          await copyTextToClipboard(text, 'Sharing not available — message copied instead');
-        }
-      } catch (err) {
-        if ((err as Error)?.name !== 'AbortError') {
-          console.error('Share failed', err);
-          showToast('Could not share message', 'error');
-        }
-      }
-      setIsShareModalOpen(false);
+  const handleShareLedgerDetails = async () => {
+    if (!selectedContact) return;
+    try {
+      const shareUrl = await getOrCreateShareUrl(selectedContact.id);
+      const text = buildLedgerMessage(shareUrl);
+      await sharePreparedText(`Money record with ${selectedContact.name}`, text);
     } catch (err) {
       console.error(err);
       showToast('Could not prepare chat link', 'error');
@@ -1997,7 +2093,6 @@ export default function Dashboard() {
   });
   useHistoryLayer(isAddContactOpen, () => setIsAddContactOpen(false));
   useHistoryLayer(isEditContactOpen, () => setIsEditContactOpen(false));
-  useHistoryLayer(isShareModalOpen, () => setIsShareModalOpen(false));
   useHistoryLayer(!!historyTx, () => setHistoryTx(null));
   useHistoryLayer(!!securityModal, () => setSecurityModal(null));
   useHistoryLayer(isEditProfileOpen, () => setIsEditProfileOpen(false));
@@ -2019,161 +2114,6 @@ export default function Dashboard() {
           </div>
         ))}
       </div>
-
-      {profileContact && (
-        <ContactProfilePanel
-          contact={profileContact}
-          balance={getContactBalance(profileContact)}
-          showBalances={showBalances}
-          onToggleBalances={() => setShowBalances((v) => !v)}
-          onClose={closeContactProfile}
-          onMessage={() => {
-            const id = profileContact.id;
-            closeContactProfile();
-            openContactChat(id);
-          }}
-          onEdit={
-            profileContact.role === 'peer'
-              ? undefined
-              : () => {
-                  if (selectedContactId !== profileContact.id) {
-                    setSelectedContactId(profileContact.id);
-                  }
-                  closeContactProfile();
-                  openEditContactFor(profileContact);
-                }
-          }
-          onPayUpi={
-            getContactBalance(profileContact) < 0
-              ? () => {
-                  closeContactProfile();
-                  handlePayViaUpi(profileContact.id);
-                }
-              : undefined
-          }
-          onCopyPhone={
-            profileContact.phone
-              ? async () => {
-                  try {
-                    await navigator.clipboard.writeText(profileContact.phone);
-                    showToast('Phone copied', 'success');
-                  } catch {
-                    showToast('Could not copy phone', 'error');
-                  }
-                }
-              : undefined
-          }
-          onCall={
-            profileContact.phone && !profileContact.isSample
-              ? () => {
-                  window.location.href = `tel:${profileContact.phone.replace(/[^\d+]/g, '')}`;
-                }
-              : undefined
-          }
-          onShareChat={
-            profileContact.role === 'peer'
-              ? undefined
-              : () => {
-                  if (selectedContactId !== profileContact.id) {
-                    openContactChat(profileContact.id);
-                  }
-                  closeContactProfile();
-                  setIsShareModalOpen(true);
-                }
-          }
-          onCopyChatLink={
-            profileContact.role === 'peer'
-              ? undefined
-              : async () => {
-                  try {
-                    const shareUrl = await getOrCreateShareUrl(profileContact.id);
-                    await copyTextToClipboard(shareUrl, 'Chat link copied');
-                    closeContactProfile();
-                  } catch {
-                    showToast('Could not create chat link', 'error');
-                  }
-                }
-          }
-          onSettleFull={
-            getContactBalance(profileContact) !== 0
-              ? () => {
-                  const id = profileContact.id;
-                  const balance = getContactBalance(profileContact);
-                  closeContactProfile();
-                  openContactChat(id);
-                  const settleAmount = Math.abs(balance);
-                  setTxAmount(settleAmount.toString());
-                  setTxType(balance > 0 ? 'got' : 'gave');
-                  setTxRemark('🤝 Full Settlement');
-                  setTxMode('Cash');
-                  setTxCategory('personal');
-                  setTxDate(new Date().toISOString().split('T')[0]);
-                  setTxDueDate('');
-                  setEditingTransaction(null);
-                  setIsAddTransactionOpen(true);
-                }
-              : undefined
-          }
-          onSettlePartial={
-            getContactBalance(profileContact) !== 0
-              ? () => {
-                  const id = profileContact.id;
-                  const balance = getContactBalance(profileContact);
-                  closeContactProfile();
-                  openContactChat(id);
-                  setTxAmount('');
-                  setTxType(balance > 0 ? 'got' : 'gave');
-                  setTxRemark('🤝 Partial Settlement');
-                  setTxMode('Cash');
-                  setTxCategory('personal');
-                  setTxDate(new Date().toISOString().split('T')[0]);
-                  setTxDueDate('');
-                  setEditingTransaction(null);
-                  setIsAddTransactionOpen(true);
-                }
-              : undefined
-          }
-          onUnlink={
-            (profileContact.role === 'owner' || !profileContact.role) && profileContact.peerLinked
-              ? async () => {
-                  const id = profileContact.id;
-                  closeContactProfile();
-                  setSelectedContactId(id);
-                  // handleUnlinkPeer reads selectedContactId; open after state flush
-                  await Promise.resolve();
-                  setSelectedContactId(id);
-                  const confirmed = await confirmAction({
-                    title: 'Unlink shared access?',
-                    message: 'They will lose edit access until they claim this chat again with a matching phone/email.',
-                    confirmLabel: 'Unlink',
-                    tone: 'danger',
-                  });
-                  if (!confirmed) return;
-                  try {
-                    const res = await fetch(`/api/contacts/${id}/unlink`, { method: 'POST' });
-                    if (!res.ok) {
-                      const body = await res.json().catch(() => ({}));
-                      throw new Error(body.error || 'Failed to unlink');
-                    }
-                    await loadContacts();
-                    showToast('Shared access unlinked', 'success');
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Failed to unlink', 'error');
-                  }
-                }
-              : undefined
-          }
-          onDelete={
-            profileContact.role === 'peer'
-              ? undefined
-              : async () => {
-                  const id = profileContact.id;
-                  closeContactProfile();
-                  await handleDeleteContact(id);
-                }
-          }
-        />
-      )}
 
       {confirmDialog && (
         <ConfirmDialog
@@ -2502,15 +2442,167 @@ export default function Dashboard() {
           className="relative flex h-full min-h-0 w-full max-w-md flex-col overflow-hidden"
           style={{ background: 'var(--bg-base)', borderLeft: '1px solid var(--border-soft)', borderRight: '1px solid var(--border-soft)' }}
         >
+          {profileContact && (
+            <ContactProfilePanel
+              contact={profileContact}
+              balance={getContactBalance(profileContact)}
+              showBalances={showBalances}
+              onToggleBalances={() => setShowBalances((v) => !v)}
+              onClose={closeContactProfile}
+              onMessage={() => {
+                const id = profileContact.id;
+                closeContactProfile();
+                openContactChat(id);
+              }}
+              onEdit={
+                profileContact.role === 'peer'
+                  ? undefined
+                  : () => {
+                      if (selectedContactId !== profileContact.id) {
+                        setSelectedContactId(profileContact.id);
+                      }
+                      closeContactProfile();
+                      openEditContactFor(profileContact);
+                    }
+              }
+              onPayUpi={
+                getContactBalance(profileContact) < 0
+                  ? () => {
+                      closeContactProfile();
+                      handlePayViaUpi(profileContact.id);
+                    }
+                  : undefined
+              }
+              onCopyPhone={
+                profileContact.phone
+                  ? async () => {
+                      try {
+                        await navigator.clipboard.writeText(profileContact.phone);
+                        showToast('Phone copied', 'success');
+                      } catch {
+                        showToast('Could not copy phone', 'error');
+                      }
+                    }
+                  : undefined
+              }
+              onCall={
+                profileContact.phone && !profileContact.isSample
+                  ? () => {
+                      window.location.href = `tel:${profileContact.phone.replace(/[^\d+]/g, '')}`;
+                    }
+                  : undefined
+              }
+              onShareChat={
+                profileContact.role === 'peer'
+                  ? undefined
+                  : () => {
+                      const id = profileContact.id;
+                      closeContactProfile();
+                      void handleShareChatLinkPromo(id);
+                    }
+              }
+              onCopyChatLink={
+                profileContact.role === 'peer'
+                  ? undefined
+                  : async () => {
+                      try {
+                        const shareUrl = await getOrCreateShareUrl(profileContact.id);
+                        await copyTextToClipboard(shareUrl, 'Chat link copied');
+                        closeContactProfile();
+                      } catch {
+                        showToast('Could not create chat link', 'error');
+                      }
+                    }
+              }
+              onSettleFull={
+                getContactBalance(profileContact) !== 0
+                  ? () => {
+                      const id = profileContact.id;
+                      const balance = getContactBalance(profileContact);
+                      closeContactProfile();
+                      openContactChat(id);
+                      const settleAmount = Math.abs(balance);
+                      setTxAmount(settleAmount.toString());
+                      setTxType(balance > 0 ? 'got' : 'gave');
+                      setTxRemark('🤝 Full Settlement');
+                      setTxMode('Cash');
+                      setTxCategory('personal');
+                      setTxDate(new Date().toISOString().split('T')[0]);
+                      setTxDueDate('');
+                      setEditingTransaction(null);
+                      setIsAddTransactionOpen(true);
+                    }
+                  : undefined
+              }
+              onSettlePartial={
+                getContactBalance(profileContact) !== 0
+                  ? () => {
+                      const id = profileContact.id;
+                      const balance = getContactBalance(profileContact);
+                      closeContactProfile();
+                      openContactChat(id);
+                      setTxAmount('');
+                      setTxType(balance > 0 ? 'got' : 'gave');
+                      setTxRemark('🤝 Partial Settlement');
+                      setTxMode('Cash');
+                      setTxCategory('personal');
+                      setTxDate(new Date().toISOString().split('T')[0]);
+                      setTxDueDate('');
+                      setEditingTransaction(null);
+                      setIsAddTransactionOpen(true);
+                    }
+                  : undefined
+              }
+              onUnlink={
+                (profileContact.role === 'owner' || !profileContact.role) && profileContact.peerLinked
+                  ? async () => {
+                      const id = profileContact.id;
+                      closeContactProfile();
+                      setSelectedContactId(id);
+                      await Promise.resolve();
+                      setSelectedContactId(id);
+                      const confirmed = await confirmAction({
+                        title: 'Unlink shared access?',
+                        message: 'They will lose edit access until they claim this chat again with a matching phone/email.',
+                        confirmLabel: 'Unlink',
+                        tone: 'danger',
+                      });
+                      if (!confirmed) return;
+                      try {
+                        const res = await fetch(`/api/contacts/${id}/unlink`, { method: 'POST' });
+                        if (!res.ok) {
+                          const body = await res.json().catch(() => ({}));
+                          throw new Error(body.error || 'Failed to unlink');
+                        }
+                        await loadContacts();
+                        showToast('Shared access unlinked', 'success');
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Failed to unlink', 'error');
+                      }
+                    }
+                  : undefined
+              }
+              onDelete={
+                profileContact.role === 'peer'
+                  ? undefined
+                  : async () => {
+                      const id = profileContact.id;
+                      closeContactProfile();
+                      await handleDeleteContact(id);
+                    }
+              }
+            />
+          )}
+
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
 
             {/* Cold-start skeleton — skipped when local cache is warm */}
-            {showBootSkeleton && activeTab !== 'settings' && activeTab !== 'trips' && activeTab !== 'split' && (
+            {showBootSkeleton && activeTab !== 'settings' && activeTab !== 'shared' && (
               <FriendsListSkeleton />
             )}
 
             {/* Error state */}
-            {showBootError && activeTab !== 'split' && (
+            {showBootError && activeTab !== 'shared' && (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-6">
                 <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-sm font-semibold"
                   style={{ background: 'rgba(194,59,74,0.08)', border: '1px solid rgba(194,59,74,0.15)', color: 'var(--rose)' }}>Offline</div>
@@ -2556,6 +2648,16 @@ export default function Dashboard() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleShareApp()}
+                        className="w-10 h-10 rounded-xl flex items-center justify-center"
+                        style={{ background: 'var(--bg-raised)', border: '1px solid var(--border-soft)', color: 'var(--text-muted)' }}
+                        aria-label="Share Udharwale"
+                        title="Share app"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </button>
                       <button onClick={() => setShowBalances(!showBalances)}
                         className="w-10 h-10 rounded-xl flex items-center justify-center"
                         style={{ background: showBalances ? 'var(--accent)' : 'var(--bg-raised)', border: '1px solid var(--border-soft)', color: showBalances ? 'var(--primary)' : 'var(--text-muted)' }}
@@ -2563,18 +2665,6 @@ export default function Dashboard() {
                         {showBalances
                           ? <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.543 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                           : <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.29 3.29m0 0a10.05 10.05 0 015.71-1.581c4.478 0 8.268 2.943 9.543 7a9.97 9.97 0 01-1.563 3.029m-5.858-.908a3 3 0 00-4.243-4.243M9.878 9.878l-3.29-3.29" /></svg>}
-                      </button>
-                      <button onClick={() => {
-                        setIsAddContactOpen(true);
-                        setImportStatus(null);
-                        setContactAvatarSeed(randomAvatarPreset());
-                      }}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-white"
-                        style={{ background: 'linear-gradient(135deg,var(--primary),var(--primary))' }}
-                        aria-label="Add contact">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
-                        </svg>
                       </button>
                     </div>
                   </div>
@@ -2637,7 +2727,7 @@ export default function Dashboard() {
                 </div>
 
                 {/* Contact list */}
-                <div className="flex-1 overflow-y-auto scrollbar-thin">
+                <div className="flex-1 overflow-y-auto scrollbar-thin pb-24">
                   {contacts.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full text-center p-8 space-y-4">
                       <div className="w-20 h-20 rounded-3xl flex items-center justify-center text-4xl animate-fade-slide-up"
@@ -2646,8 +2736,27 @@ export default function Dashboard() {
                         <p className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>No contacts yet</p>
                         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Add a friend to start tracking shared balances</p>
                       </div>
-                      <button onClick={() => { setContactAvatarSeed(randomAvatarPreset()); setIsAddContactOpen(true); }} className="btn-primary text-sm px-6 animate-fade-slide-up" style={{ animationDelay: '0.2s' }}>
-                        ➕ Add First Contact
+                      <button
+                        type="button"
+                        onClick={openAddFriends}
+                        className="group inline-flex items-center gap-2.5 rounded-2xl px-5 py-3 text-sm font-bold animate-fade-slide-up active:scale-[0.98] transition-transform"
+                        style={{
+                          animationDelay: '0.2s',
+                          background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #0f766e) 100%)',
+                          color: 'var(--primary-foreground)',
+                          boxShadow: '0 8px 24px color-mix(in srgb, var(--primary) 35%, transparent)',
+                        }}
+                      >
+                        <span
+                          className="flex h-7 w-7 items-center justify-center rounded-xl"
+                          style={{ background: 'rgba(255,255,255,0.18)' }}
+                          aria-hidden
+                        >
+                          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
+                          </svg>
+                        </span>
+                        Add friends
                       </button>
                     </div>
                   ) : (() => {
@@ -2892,6 +3001,23 @@ export default function Dashboard() {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                         </svg>
                       </button>
+
+                      {selectedContact.role !== 'peer' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleShareChatLinkPromo()}
+                          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 backdrop-blur-md"
+                          style={{
+                            background: 'color-mix(in srgb, var(--primary) 18%, var(--bg-surface))',
+                            border: '1px solid var(--border-soft)',
+                            color: 'var(--primary)',
+                          }}
+                          aria-label="Share chat link"
+                          title="Share link"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                      ) : null}
 
                       <div className="relative shrink-0">
                         <button
@@ -3210,17 +3336,41 @@ export default function Dashboard() {
                             </button>
                           ) : null}
                           {selectedContact.role !== 'peer' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsContactMenuOpen(false);
-                                setIsShareModalOpen(true);
-                              }}
-                              className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
-                              style={{ color: 'var(--text-primary)' }}
-                            >
-                              Share
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsContactMenuOpen(false);
+                                  void handleShareBalance();
+                                }}
+                                className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                Share balance summary
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsContactMenuOpen(false);
+                                  void handleShareLedgerDetails();
+                                }}
+                                className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                Share all entries
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsContactMenuOpen(false);
+                                  void handleCopyChatLink();
+                                }}
+                                className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                Copy chat link
+                              </button>
+                            </>
                           ) : null}
                           {selectedContact.role !== 'peer' ? (
                             <button
@@ -3271,20 +3421,33 @@ export default function Dashboard() {
               );
             })()}
 
-            {/* ── BILL SPLIT TAB ─────────────────────────────── */}
-            {activeTab === 'split' && (
+            {/* ── SHARED HUB (trips, bill split, future tools) ─ */}
+            {activeTab === 'shared' && !sharedTool && (
+              <SharedToolsHub
+                userName={userName || 'You'}
+                userAvatarSeed={userAvatarSeed || undefined}
+                onOpenAccount={() => goToTab('settings')}
+                onOpenTool={openSharedTool}
+              />
+            )}
+
+            {activeTab === 'shared' && sharedTool === 'split' && (
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <BillSplitView />
+                <BillSplitViewClient
+                  contacts={contacts}
+                  userName={userName || 'You'}
+                  onBack={backToSharedHub}
+                />
               </div>
             )}
 
-            {/* ── TRIP EXPENSES TAB ──────────────────────────── */}
-            {activeTab === 'trips' && (
+            {activeTab === 'shared' && sharedTool === 'trips' && (
               <TripExpensesView
                 contacts={contacts}
                 userName={userName || 'You'}
                 userAvatarSeed={userAvatarSeed || undefined}
                 onOpenAccount={() => goToTab('settings')}
+                onBackToHub={backToSharedHub}
                 onRecordToLedger={handleRecordTripSettlement}
                 onEnsureContact={handleEnsureTripContact}
                 onConfirmAction={confirmAction}
@@ -3316,8 +3479,9 @@ export default function Dashboard() {
                   handlePayViaUpi(contactId);
                 }}
                 onOpenTrip={(tripId) => {
-                  pushDashboardNav({ tab: 'trips', tripId, contactId: null });
-                  setActiveTab('trips');
+                  pushDashboardNav({ tab: 'shared', tool: 'trips', tripId, contactId: null });
+                  setActiveTab('shared');
+                  setSharedTool('trips');
                   setMobileView('list');
                 }}
               />
@@ -3358,6 +3522,7 @@ export default function Dashboard() {
                 onRestoreClick={() => restoreInputRef.current?.click()}
                 onRestoreFile={handleRestoreBackupFile}
                 onCopySummary={handleCopyLedgerSummary}
+                onShareApp={() => void handleShareApp()}
                 onOpenSecurity={openSecurityModal}
                 hasSampleData={contacts.some((c) => c.isSample)}
                 onClearSample={async () => {
@@ -3393,6 +3558,35 @@ export default function Dashboard() {
 
           </main>
 
+          {/* Friends: thumb-reach Add friends control */}
+          {appReady && activeTab === 'ledgers' && !isChatOpen && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-end px-4 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={openAddFriends}
+                className="pointer-events-auto inline-flex min-h-12 items-center gap-2.5 rounded-2xl pl-3.5 pr-4 py-2.5 text-sm font-bold active:scale-[0.97] transition-transform"
+                style={{
+                  background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #0f766e) 100%)',
+                  color: 'var(--primary-foreground)',
+                  boxShadow: '0 10px 28px color-mix(in srgb, var(--primary) 38%, transparent), inset 0 1px 0 rgba(255,255,255,0.2)',
+                  border: '1px solid color-mix(in srgb, var(--primary) 55%, white)',
+                }}
+                aria-label="Add friends"
+              >
+                <span
+                  className="flex h-8 w-8 items-center justify-center rounded-xl"
+                  style={{ background: 'rgba(255,255,255,0.16)' }}
+                  aria-hidden
+                >
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                  </svg>
+                </span>
+                Add friends
+              </button>
+            </div>
+          )}
+
           {/* App bottom nav — hidden on chat & account */}
           {!isChatOpen && activeTab !== 'settings' && (
             <nav
@@ -3406,15 +3600,10 @@ export default function Dashboard() {
                   )
                 },
                 {
-                  tab: 'trips' as const, label: 'Trips', icon: (
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={activeTab === 'trips' ? 2.5 : 2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  )
-                },
-                {
-                  tab: 'split' as const, label: 'Split', icon: (
+                  tab: 'shared' as const, label: 'Shared', icon: (
                     <>
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={activeTab === 'split' ? 2.5 : 2} d="M4 3h12l4 4v14H4V3z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={activeTab === 'split' ? 2.5 : 2} d="M16 3v4h4M8 11h8M8 15h5" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={activeTab === 'shared' ? 2.5 : 2} d="M4 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v9a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={activeTab === 'shared' ? 2.5 : 2} d="M9 13h6M12 10v6" />
                     </>
                   )
                 },
@@ -3444,82 +3633,79 @@ export default function Dashboard() {
       ══════════════════════════════════════════════════════ */}
       {isAddContactOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center">
-          <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)' }}
+          <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,0.55)' }}
             onClick={() => setIsAddContactOpen(false)} />
           <div className="relative w-full max-w-md animate-slide-up rounded-t-3xl overflow-hidden"
             style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-soft)', maxHeight: '90vh', overflowY: 'auto' }}>
 
-            {/* Modal header */}
-            <div className="flex items-center justify-between px-5 py-4 shrink-0" style={{ borderBottom: '1px solid var(--border-soft)' }}>
-              <h3 className="font-extrabold text-base" style={{ color: 'var(--text-primary)' }}>Add Contact</h3>
-              <button onClick={() => setIsAddContactOpen(false)} className="p-1.5 rounded-xl transition-colors" style={{ color: 'var(--text-muted)' }}>
+            <div className="flex items-center justify-between px-5 pt-4 pb-3 shrink-0">
+              <div>
+                <h3 className="font-extrabold text-base" style={{ color: 'var(--text-primary)' }}>Add friends</h3>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>From your phone, or type one in</p>
+              </div>
+              <button onClick={() => setIsAddContactOpen(false)} className="p-1.5 rounded-xl" style={{ color: 'var(--text-muted)' }} aria-label="Close">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
 
-            <form onSubmit={handleAddContactSubmit} className="p-5 space-y-4">
-              {/* Mobile contact sync */}
-              <div className="p-4 rounded-2xl space-y-3" style={{ background: 'var(--bg-raised)', border: '1px solid var(--border-soft)' }}>
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl flex items-center justify-center text-[10px] font-bold text-primary" style={{ background: 'var(--accent)' }}>Sync</div>
-                  <div>
-                    <h4 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Import from phone</h4>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Sync contacts on supported browsers</p>
-                  </div>
+            <form onSubmit={handleAddContactSubmit} className="px-5 pb-5 space-y-4">
+              {contactsSupported ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={isImportingContacts}
+                    onClick={() => void handleImportContacts()}
+                    className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
+                    style={{
+                      background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #0f766e) 100%)',
+                      color: 'var(--primary-foreground)',
+                      boxShadow: '0 8px 22px color-mix(in srgb, var(--primary) 32%, transparent)',
+                    }}
+                  >
+                    <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
+                    {isImportingContacts ? 'Opening contacts…' : 'Add from phone'}
+                  </button>
+                  <p className="text-[11px] text-center" style={{ color: 'var(--text-muted)' }}>
+                    Pick one friend or several — your choice
+                  </p>
                 </div>
+              ) : (
+                <p className="rounded-xl px-3 py-2.5 text-xs font-medium" style={{ background: 'var(--bg-raised)', color: 'var(--text-secondary)' }}>
+                  {isMobileDevice
+                    ? 'Phone import needs Chrome on Android. Add someone manually below.'
+                    : 'On Android Chrome you can pick friends from your phone book. Add manually for now.'}
+                </p>
+              )}
 
-                {!isMobileDevice ? (
-                  <div className="p-3 rounded-xl" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)' }}>
-                    <p className="text-xs font-medium" style={{ color: '#fcd34d' }}>Open on Android Chrome to import contacts automatically.</p>
-                  </div>
-                ) : contactsSupported ? (
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <button type="button" disabled={isImportingContacts} onClick={() => handleImportContacts(false)}
-                        className="btn-primary flex-1 text-xs px-2 py-2.5">
-                        {isImportingContacts ? (
-                          <>
-                            <svg className="w-3 h-3 animate-spin inline-block mr-1" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" /></svg>
-                            Opening…
-                          </>
-                        ) : '👤 Select Single'}
-                      </button>
-                      <button type="button" disabled={isImportingContacts} onClick={() => handleImportContacts(true)}
-                        className="btn-primary flex-1 text-xs px-2 py-2.5">
-                        {isImportingContacts ? (
-                          <>
-                            <svg className="w-3 h-3 animate-spin inline-block mr-1" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" /></svg>
-                            Opening…
-                          </>
-                        ) : '👥 Select Multiple'}
-                      </button>
-                    </div>
-                    {importStatus && (
-                      <div className="flex items-start gap-2 p-3 rounded-xl"
-                        style={{
-                          background: importStatus.type === 'success' ? 'rgba(16,185,129,0.08)' : importStatus.type === 'info' ? 'rgba(15,118,110,0.08)' : 'rgba(244,63,94,0.08)',
-                          border: `1px solid ${importStatus.type === 'success' ? 'rgba(16,185,129,0.2)' : importStatus.type === 'info' ? 'rgba(15,118,110,0.2)' : 'rgba(244,63,94,0.2)'}`,
-                        }}>
-                        <span className="shrink-0 text-sm">{importStatus.type === 'success' ? '✅' : importStatus.type === 'info' ? 'ℹ️' : '⚠️'}</span>
-                        <p className="text-xs font-medium leading-relaxed"
-                          style={{ color: importStatus.type === 'success' ? '#6ee7b7' : importStatus.type === 'info' ? 'var(--primary)' : '#fda4af' }}>
-                          {importStatus.message}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-xl" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)' }}>
-                    <p className="text-xs font-medium" style={{ color: '#fcd34d' }}>Contact syncing requires Chrome on Android. Use the manual form below.</p>
-                  </div>
-                )}
-              </div>
+              {importStatus && (
+                <p
+                  className="rounded-xl px-3 py-2.5 text-xs font-medium"
+                  style={{
+                    background:
+                      importStatus.type === 'success'
+                        ? 'rgba(16,185,129,0.1)'
+                        : importStatus.type === 'info'
+                          ? 'var(--accent)'
+                          : 'rgba(244,63,94,0.1)',
+                    color:
+                      importStatus.type === 'success'
+                        ? 'var(--emerald)'
+                        : importStatus.type === 'info'
+                          ? 'var(--primary)'
+                          : 'var(--rose)',
+                  }}
+                >
+                  {importStatus.message}
+                </p>
+              )}
 
               <div className="flex items-center gap-3">
                 <div className="h-px flex-1" style={{ background: 'var(--border-soft)' }} />
-                <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>or add manually</span>
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>or add one</span>
                 <div className="h-px flex-1" style={{ background: 'var(--border-soft)' }} />
               </div>
 
@@ -3530,58 +3716,109 @@ export default function Dashboard() {
                 columns={4}
                 size="sm"
                 label="Avatar"
-                hint="Only you see this — they can pick their own if they join Udharwale."
               />
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Friend&apos;s Name *</label>
+                <label className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Name</label>
                 <input type="text" required value={contactName} onChange={e => setContactName(e.target.value)}
                   className="input-field" placeholder="e.g. Aarav Sharma" />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Phone Number *</label>
+                <label className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Phone</label>
                 <input type="tel" required value={contactPhone} onChange={e => setContactPhone(e.target.value)}
                   className="input-field" placeholder="+91 98765 43210" />
-                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  Also used for one-tap Pay via UPI when you owe them.
-                </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Email (optional)</label>
-                <input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)}
-                  className="input-field" placeholder="friend@email.com" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Opening Balance (optional)</label>
-                <div className="flex gap-2">
-                  <div className="flex rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-soft)' }}>
-                    {(['credit', 'debit'] as const).map(t => (
-                      <button key={t} type="button" onClick={() => setContactInitialType(t)}
-                        className="px-3 py-2 text-xs font-bold transition-all"
-                        style={{
-                          background: contactInitialType === t ? (t === 'credit' ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)') : 'var(--bg-raised)',
-                          color: contactInitialType === t ? (t === 'credit' ? '#6ee7b7' : '#fda4af') : 'var(--text-muted)',
-                        }}>
-                        {t === 'credit' ? 'They owe you' : 'You owe them'}
+              <div className="space-y-2">
+                {!showAddEmail ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEmail(true)}
+                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors"
+                    style={{ background: 'var(--bg-raised)', color: 'var(--text-secondary)', border: '1px dashed var(--border-soft)' }}
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg text-xs" style={{ background: 'var(--accent)', color: 'var(--primary)' }} aria-hidden>+</span>
+                    Add email
+                    <span className="ml-auto text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>optional</span>
+                  </button>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Email</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddEmail(false);
+                          setContactEmail('');
+                        }}
+                        className="text-[11px] font-semibold"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Remove
                       </button>
-                    ))}
+                    </div>
+                    <input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)}
+                      className="input-field" placeholder="friend@email.com" autoFocus />
                   </div>
-                  <input type="number" min="0" step="0.01" value={contactInitialBalance}
-                    onChange={e => setContactInitialBalance(e.target.value)}
-                    className="input-field flex-1" placeholder={`₹ 0.00`} />
-                </div>
+                )}
+
+                {!showAddOpeningBalance ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddOpeningBalance(true)}
+                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors"
+                    style={{ background: 'var(--bg-raised)', color: 'var(--text-secondary)', border: '1px dashed var(--border-soft)' }}
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg text-xs" style={{ background: 'var(--accent)', color: 'var(--primary)' }} aria-hidden>+</span>
+                    Add opening balance
+                    <span className="ml-auto text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>optional</span>
+                  </button>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Opening balance</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddOpeningBalance(false);
+                          setContactInitialBalance('');
+                          setContactInitialType('credit');
+                        }}
+                        className="text-[11px] font-semibold"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex rounded-xl overflow-hidden" style={{ border: '1px solid var(--border-soft)' }}>
+                        {(['credit', 'debit'] as const).map(t => (
+                          <button key={t} type="button" onClick={() => setContactInitialType(t)}
+                            className="flex-1 px-3 py-2 text-xs font-bold transition-all"
+                            style={{
+                              background: contactInitialType === t ? (t === 'credit' ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)') : 'var(--bg-raised)',
+                              color: contactInitialType === t ? (t === 'credit' ? '#6ee7b7' : '#fda4af') : 'var(--text-muted)',
+                            }}>
+                            {t === 'credit' ? 'They owe you' : 'You owe them'}
+                          </button>
+                        ))}
+                      </div>
+                      <input type="number" min="0" step="0.01" value={contactInitialBalance}
+                        onChange={e => setContactInitialBalance(e.target.value)}
+                        className="input-field" placeholder="₹ 0" autoFocus />
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-3 pt-1">
                 <button type="button" onClick={() => setIsAddContactOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl font-bold text-sm transition-all"
+                  className="flex-1 py-2.5 rounded-xl font-bold text-sm"
                   style={{ background: 'var(--bg-raised)', color: 'var(--text-secondary)', border: '1px solid var(--border-soft)' }}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary flex-1">Add Contact</button>
+                <button type="submit" className="btn-primary flex-1">Save friend</button>
               </div>
             </form>
           </div>
@@ -3818,17 +4055,6 @@ export default function Dashboard() {
           </div>
         );
       })()}
-
-      <ChatShareSheet
-        open={isShareModalOpen && !!selectedContact}
-        contactName={selectedContact?.name || ''}
-        onClose={() => setIsShareModalOpen(false)}
-        onCopyLink={async () => {
-          await handleCopyChatLink();
-        }}
-        onShareLedger={handleShareLedger}
-      />
-
 
       {/* ── EDIT CONTACT MODAL ───────────────────────── */}
       {isEditContactOpen && (

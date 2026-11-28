@@ -4,6 +4,7 @@ import { connectToDatabase } from '@/lib/db';
 import { verifyPassword } from '@/lib/auth';
 import User from '@/models/User';
 import { looksLikePhone, normalizePhone } from '@/lib/phone';
+import { takeRateLimit } from '@/lib/rate-limit';
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   session: {
@@ -27,6 +28,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const password = String(credentials?.password || '');
 
         if (!rawIdentifier || !password) {
+          return null;
+        }
+
+        // Blunt credential stuffing against a single account identifier.
+        const loginLimit = takeRateLimit(
+          `id:login:${rawIdentifier.toLowerCase().slice(0, 180)}`,
+          20,
+          15 * 60_000
+        );
+        if (!loginLimit.ok) {
           return null;
         }
 

@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
 import { canManageSettlement, resolveTripShareViewer } from '@/lib/trip-access';
 import Trip from '@/models/Trip';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,9 @@ export async function POST(
         { status: 401 }
       );
     }
+
+    const userLimited = rateLimitUserAction(user.id, 'trip-settle', 40, MINUTE);
+    if (userLimited) return userLimited;
 
     const { token } = await params;
     if (!token) {

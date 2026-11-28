@@ -7,6 +7,7 @@ import { serializeContactForUser } from '@/lib/ledger-access';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeAvatarSeed } from '@/lib/avatar-presets';
 import { isValidUpiId, normalizeUpiId } from '@/lib/upi';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,9 @@ export async function GET() {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(userId, 'contacts-read', 120, MINUTE);
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
 
@@ -91,6 +95,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const userLimited = rateLimitUserAction(
+      userId,
+      'contacts-create',
+      40,
+      MINUTE,
+      'Too many friends added. Slow down a bit.'
+    );
+    if (userLimited) return userLimited;
+
     await connectToDatabase();
     const body = await req.json();
 
@@ -113,7 +126,8 @@ export async function POST(req: NextRequest) {
     }
 
     const loggedAt = new Date().toISOString();
-    const normalizedTransactions = (transactions || []).map((tx: any) => ({
+    const rawTx = Array.isArray(transactions) ? transactions.slice(0, 100) : [];
+    const normalizedTransactions = rawTx.map((tx: any) => ({
       ...tx,
       createdAt: tx?.createdAt || loggedAt,
       history: tx?.history || [],

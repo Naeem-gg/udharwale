@@ -74,6 +74,8 @@ interface TripExpensesViewProps {
   userName?: string;
   userAvatarSeed?: string;
   onOpenAccount?: () => void;
+  /** Leave the trips tool and return to the Shared hub */
+  onBackToHub?: () => void;
   onRecordToLedger?: (
     contactId: string,
     amount: number,
@@ -95,6 +97,7 @@ export default function TripExpensesView({
   userName = 'You',
   userAvatarSeed,
   onOpenAccount,
+  onBackToHub,
   onRecordToLedger,
   onEnsureContact,
   onConfirmAction,
@@ -202,10 +205,10 @@ export default function TripExpensesView({
     setShowDetail(true);
     setTabReady(false);
     const current = readDashboardNav();
-    if (current.tripId === id && current.tab === 'trips') {
-      replaceDashboardNav({ tab: 'trips', tripId: id, contactId: null });
+    if (current.tripId === id && current.tab === 'shared' && current.tool === 'trips') {
+      replaceDashboardNav({ tab: 'shared', tool: 'trips', tripId: id, contactId: null });
     } else {
-      pushDashboardNav({ tab: 'trips', tripId: id, contactId: null });
+      pushDashboardNav({ tab: 'shared', tool: 'trips', tripId: id, contactId: null });
     }
   };
 
@@ -216,14 +219,14 @@ export default function TripExpensesView({
       return;
     }
     setShowDetail(false);
-    replaceDashboardNav({ tab: 'trips', tripId: null, contactId: null });
+    replaceDashboardNav({ tab: 'shared', tool: 'trips', tripId: null, contactId: null });
   };
 
   // Keep trip detail in sync with URL (phone back / forward)
   useEffect(() => {
     const syncTripFromUrl = () => {
-      const { tab, tripId } = readDashboardNav();
-      if (tab === 'trips' && tripId) {
+      const { tab, tool, tripId } = readDashboardNav();
+      if (tab === 'shared' && tool === 'trips' && tripId) {
         setSelectedTripId(tripId);
         setShowDetail(true);
       } else if (!tripId) {
@@ -858,7 +861,17 @@ export default function TripExpensesView({
             style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-soft)' }}
           >
             <div className="flex items-center gap-3 min-w-0">
-              {onOpenAccount ? (
+              {onBackToHub ? (
+                <button
+                  type="button"
+                  onClick={onBackToHub}
+                  className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center"
+                  style={{ background: 'var(--bg-raised)', border: '1px solid var(--border-soft)', color: 'var(--text-primary)' }}
+                  aria-label="Back to Shared"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              ) : onOpenAccount ? (
                 <button
                   type="button"
                   onClick={onOpenAccount}

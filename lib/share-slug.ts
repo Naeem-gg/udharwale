@@ -8,6 +8,7 @@ const RESERVED = new Set([
   'login',
   'signup',
   'dashboard',
+  'shared',
   'split',
   'c',
   't',

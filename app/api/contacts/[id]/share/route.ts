@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import Contact from '@/models/Contact';
 import { getAuthenticatedUserId } from '@/lib/session';
 import { buildShareToken, chatSharePath, isLegacyShareToken } from '@/lib/share-slug';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,9 @@ export async function POST(
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(userId, 'create-chat-share', 30, MINUTE);
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const { id } = await params;

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import BillSplitView from '@/app/components/BillSplitView';
+import BillSplitViewClient from '@/app/components/BillSplitViewClient';
 import { decodeBill, formatInr, settleBill } from '@/lib/bill-split';
 import { absoluteUrl } from '@/lib/seo';
 
@@ -62,7 +62,7 @@ export default function SplitPage() {
             borderInline: '1px solid var(--border-soft)',
           }}
         >
-          <BillSplitView standalone />
+          <BillSplitViewClient standalone />
         </div>
       </div>
     </main>

@@ -4,12 +4,36 @@ export type BillPerson = {
   id: string;
   name: string;
   paid: number;
+  /** Optional link to an Udharwale friend (client-only; not required in share links). */
+  contactId?: string;
 };
 
 export type BillDraft = {
   title: string;
   total: number;
   people: BillPerson[];
+};
+
+/** On-device saved split (settlement checkmarks stay local). */
+export type SavedSplit = {
+  id: string;
+  title: string;
+  total: number;
+  people: BillPerson[];
+  /** Transfer keys marked paid, e.g. `fromId→toId`. */
+  settledKeys: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SplitProgress = {
+  totalTransfers: number;
+  settledCount: number;
+  remainingCount: number;
+  settledAmount: number;
+  remainingAmount: number;
+  totalDebt: number;
+  allSettled: boolean;
 };
 
 export type SettledPerson = {
@@ -170,16 +194,52 @@ export function settleBill(draft: BillDraft): BillResult {
   };
 }
 
-export function formatBillShareText(draft: BillDraft, url?: string): string {
+export function transferKey(fromId: string, toId: string): string {
+  return `${fromId}\u2192${toId}`;
+}
+
+export function splitProgress(result: BillResult, settledKeys: string[] = []): SplitProgress {
+  const keys = new Set(settledKeys);
+  let settledCount = 0;
+  let settledAmount = 0;
+  let remainingAmount = 0;
+  result.transfers.forEach((transfer) => {
+    const key = transferKey(transfer.fromId, transfer.toId);
+    if (keys.has(key)) {
+      settledCount += 1;
+      settledAmount = roundMoney(settledAmount + transfer.amount);
+    } else {
+      remainingAmount = roundMoney(remainingAmount + transfer.amount);
+    }
+  });
+  const totalTransfers = result.transfers.length;
+  return {
+    totalTransfers,
+    settledCount,
+    remainingCount: Math.max(0, totalTransfers - settledCount),
+    settledAmount,
+    remainingAmount,
+    totalDebt: roundMoney(settledAmount + remainingAmount),
+    allSettled: totalTransfers === 0 || settledCount === totalTransfers,
+  };
+}
+
+export function formatBillShareText(
+  draft: BillDraft,
+  url?: string,
+  settledKeys: string[] = []
+): string {
   const result = settleBill(draft);
+  const progress = splitProgress(result, settledKeys);
+  const keys = new Set(settledKeys);
   const title = draft.title.trim() || 'Bill';
-  let text = `🍽️ *${title}* — ₹${formatInr(result.total)}\n`;
-  text += `👥 ${result.people.length} people`;
+  let text = `*${title}* — ₹${formatInr(result.total)}\n`;
+  text += `${result.people.length} people`;
   text += result.evenSplit
     ? ` · ₹${formatInr(result.perHead)} each\n`
     : ` · about ₹${formatInr(result.perHead)} each\n`;
   text += `━━━━━━━━━━━━━━━━\n`;
-  text += `*Who paid*\n`;
+  text += `*Who paid the bill*\n`;
   result.people.forEach((person) => {
     text += `• ${person.name}: ₹${formatInr(person.paid)} (share ₹${formatInr(person.share)})\n`;
   });
@@ -193,12 +253,192 @@ export function formatBillShareText(draft: BillDraft, url?: string): string {
     text += `Everyone already paid their share.\n`;
   } else {
     result.transfers.forEach((transfer) => {
-      text += `• *${transfer.from}* pays *${transfer.to}* ₹${formatInr(transfer.amount)}\n`;
+      const done = keys.has(transferKey(transfer.fromId, transfer.toId));
+      text += `• ${transfer.from} → ${transfer.to}: ₹${formatInr(transfer.amount)} (${done ? 'paid' : 'remaining'})\n`;
     });
+    text += `\nProgress: ₹${formatInr(progress.settledAmount)} of ₹${formatInr(progress.totalDebt)} settled\n`;
   }
   if (url) text += `\n${url}\n`;
-  text += `\nSettled with Udharwale`;
+  text += `\nSettled with Udharwale by Naeem Navjivan · Naeem9g1`;
   return text;
+}
+
+const STORAGE_KEY = 'udharwale-splits-v2';
+const LEGACY_KEY = 'udharwale-splits-v1';
+
+function newSplitId() {
+  return `spl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sanitizePeople(people: BillPerson[]): BillPerson[] {
+  return people.slice(0, MAX_PEOPLE).map((person, index) => ({
+    id: person.id || `p${index + 1}`,
+    name: (person.name || `Person ${index + 1}`).slice(0, 24),
+    paid: roundMoney(Math.max(0, Number(person.paid) || 0)),
+    contactId: person.contactId,
+  }));
+}
+
+function normalizeSaved(raw: Partial<SavedSplit>): SavedSplit | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!Array.isArray(raw.people) || raw.people.length < 2) return null;
+  const total = roundMoney(Number(raw.total) || 0);
+  if (total < 0 || total > MAX_MONEY) return null;
+  const now = new Date().toISOString();
+  return {
+    id: String(raw.id || newSplitId()),
+    title: String(raw.title || 'Bill').slice(0, 40) || 'Bill',
+    total,
+    people: sanitizePeople(raw.people as BillPerson[]),
+    settledKeys: Array.isArray(raw.settledKeys)
+      ? raw.settledKeys.map(String).filter(Boolean)
+      : [],
+    createdAt: String(raw.createdAt || now),
+    updatedAt: String(raw.updatedAt || now),
+  };
+}
+
+function writeAll(splits: SavedSplit[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(splits));
+  } catch {
+    /* ignore quota */
+  }
+}
+
+function migrateLegacyOnce(): SavedSplit[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const legacyRaw = localStorage.getItem(LEGACY_KEY);
+    if (!legacyRaw) return [];
+    const legacy = JSON.parse(legacyRaw) as { code?: string; title?: string; at?: number }[];
+    if (!Array.isArray(legacy)) return [];
+    const migrated: SavedSplit[] = [];
+    legacy.forEach((item) => {
+      if (!item?.code) return;
+      const draft = decodeBill(item.code);
+      if (!draft) return;
+      const at = item.at ? new Date(item.at).toISOString() : new Date().toISOString();
+      migrated.push({
+        id: newSplitId(),
+        title: (item.title || draft.title || 'Bill').slice(0, 40),
+        total: draft.total,
+        people: sanitizePeople(draft.people),
+        settledKeys: [],
+        createdAt: at,
+        updatedAt: at,
+      });
+    });
+    localStorage.removeItem(LEGACY_KEY);
+    return migrated;
+  } catch {
+    return [];
+  }
+}
+
+export function listSavedSplits(): SavedSplit[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const migrated = migrateLegacyOnce();
+      if (migrated.length) writeAll(migrated);
+      return migrated;
+    }
+    const parsed = JSON.parse(raw) as Partial<SavedSplit>[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizeSaved)
+      .filter((item): item is SavedSplit => Boolean(item))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch {
+    return [];
+  }
+}
+
+export function getSavedSplit(id: string): SavedSplit | null {
+  return listSavedSplits().find((item) => item.id === id) || null;
+}
+
+export function draftFromSaved(split: SavedSplit): BillDraft {
+  return {
+    title: split.title,
+    total: split.total,
+    people: split.people.map((person) => ({ ...person })),
+  };
+}
+
+export function createSavedSplit(input?: Partial<BillDraft>): SavedSplit {
+  const now = new Date().toISOString();
+  const people =
+    input?.people && input.people.length >= 2
+      ? sanitizePeople(input.people)
+      : [
+          { id: 'p1', name: 'A', paid: 0 },
+          { id: 'p2', name: 'B', paid: 0 },
+        ];
+  const split: SavedSplit = {
+    id: newSplitId(),
+    title: (input?.title || 'New split').slice(0, 40),
+    total: roundMoney(Math.max(0, Number(input?.total) || 0)),
+    people,
+    settledKeys: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const all = listSavedSplits().filter((item) => item.id !== split.id);
+  writeAll([split, ...all]);
+  return split;
+}
+
+export function saveSplit(split: SavedSplit): SavedSplit {
+  const next: SavedSplit = {
+    ...split,
+    title: (split.title || 'Bill').slice(0, 40) || 'Bill',
+    total: roundMoney(Math.max(0, split.total)),
+    people: sanitizePeople(split.people),
+    settledKeys: Array.from(new Set(split.settledKeys || [])),
+    updatedAt: new Date().toISOString(),
+  };
+  // Drop settlement keys that no longer match current transfers
+  const result = settleBill(draftFromSaved(next));
+  const valid = new Set(result.transfers.map((t) => transferKey(t.fromId, t.toId)));
+  next.settledKeys = next.settledKeys.filter((key) => valid.has(key));
+
+  const all = listSavedSplits().filter((item) => item.id !== next.id);
+  writeAll([next, ...all]);
+  return next;
+}
+
+export function renameSplit(id: string, title: string): SavedSplit | null {
+  const current = getSavedSplit(id);
+  if (!current) return null;
+  return saveSplit({ ...current, title: title.trim().slice(0, 40) || current.title });
+}
+
+export function deleteSplit(id: string): boolean {
+  const all = listSavedSplits();
+  const next = all.filter((item) => item.id !== id);
+  if (next.length === all.length) return false;
+  writeAll(next);
+  return true;
+}
+
+export function toggleTransferSettled(id: string, fromId: string, toId: string): SavedSplit | null {
+  const current = getSavedSplit(id);
+  if (!current) return null;
+  const key = transferKey(fromId, toId);
+  const has = current.settledKeys.includes(key);
+  const settledKeys = has
+    ? current.settledKeys.filter((item) => item !== key)
+    : [...current.settledKeys, key];
+  return saveSplit({ ...current, settledKeys });
+}
+
+export function saveDraftAsSplit(draft: BillDraft, settledKeys: string[] = []): SavedSplit {
+  const created = createSavedSplit(draft);
+  return saveSplit({ ...created, settledKeys: Array.from(new Set(settledKeys)) });
 }
 
 type EncodedBill = {

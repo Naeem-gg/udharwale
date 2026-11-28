@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import Trip from '@/models/Trip';
 import { getAuthenticatedUserId } from '@/lib/session';
+import { MINUTE, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,9 @@ export async function GET() {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(userId, 'trips-read', 120, MINUTE);
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     const trips = await Trip.find({ userId }).sort({ updatedAt: -1 });
@@ -50,6 +54,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const userLimited = rateLimitUserAction(
+      userId,
+      'trips-create',
+      20,
+      MINUTE,
+      'Too many trips created. Slow down a bit.'
+    );
+    if (userLimited) return userLimited;
+
     await connectToDatabase();
     const body = await req.json();
 
@@ -72,6 +85,13 @@ export async function POST(req: NextRequest) {
         { error: 'Trip requires id, name, and at least one participant.' },
         { status: 400 }
       );
+    }
+
+    if (participants.length > 40) {
+      return NextResponse.json({ error: 'A trip can have at most 40 participants' }, { status: 400 });
+    }
+    if (Array.isArray(expenses) && expenses.length > 500) {
+      return NextResponse.json({ error: 'Too many expenses in one request' }, { status: 400 });
     }
 
     const newTrip = new Trip({

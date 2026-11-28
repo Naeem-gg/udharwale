@@ -44,6 +44,7 @@ export const metadata: Metadata = {
     "WhatsApp payment reminder",
     "money lent borrowed",
     "Naeem Navjivan",
+    "Naeem9g1",
   ],
   category: "finance",
   alternates: {
@@ -138,8 +139,10 @@ export default function RootLayout({
         <Script id="theme-init" strategy="beforeInteractive">
           {`try{var s=localStorage.getItem('udharwale-theme');var t=s==='dark'?'dark':'light';var r=document.documentElement;r.classList.remove(t==='light'?'dark':'light');r.classList.add(t);r.dataset.theme=t;r.style.colorScheme=t;}catch(e){}`}
         </Script>
-        <script
+        <Script
+          id="udharwale-jsonld"
           type="application/ld+json"
+          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <ThemeProvider>

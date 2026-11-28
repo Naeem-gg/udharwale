@@ -457,7 +457,7 @@ export function formatWhatsAppSummary(trip: Trip, userName?: string): string {
     text += splitLine;
   });
 
-  text += `\n✨ *Calculated transparently with Udharwale by Naeem Navjivan*`;
+  text += `\n✨ *Calculated transparently with Udharwale by Naeem Navjivan · Naeem9g1*`;
   return text;
 }
 

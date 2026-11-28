@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { Check, Copy, Download, Loader2, Share2, X } from 'lucide-react';
 import { toPng } from 'html-to-image';
-import { SITE_CREATOR, SITE_ICON, SITE_NAME } from '@/lib/seo';
+import { SITE_CREATOR, SITE_HANDLE, SITE_ICON, SITE_NAME } from '@/lib/seo';
 import {
   LEDGER_CATEGORIES,
   LEDGER_CATEGORY_CONFIG,
@@ -316,7 +316,7 @@ export default function TransactionShareSheet({
                         {SITE_NAME}
                       </p>
                       <p style={{ margin: '2px 0 0', fontSize: 10, fontWeight: 600, opacity: 0.85 }}>
-                        by {SITE_CREATOR}
+                        by {SITE_CREATOR} · {SITE_HANDLE}
                       </p>
                     </div>
                   </div>

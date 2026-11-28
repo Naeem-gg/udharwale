@@ -5,6 +5,7 @@ import Trip from '@/models/Trip';
 import User from '@/models/User';
 import { getAuthenticatedUserId } from '@/lib/session';
 import { clearSampleDataForUser, seedSampleDataForUser } from '@/lib/seed-sample-data';
+import { HOUR, rateLimitUserAction } from '@/lib/api-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,15 @@ export async function POST() {
     if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const userLimited = rateLimitUserAction(
+      userId,
+      'db-reset',
+      5,
+      HOUR,
+      'Too many sample reset requests. Try again later.'
+    );
+    if (userLimited) return userLimited;
 
     await connectToDatabase();
     await clearSampleDataForUser(userId);
