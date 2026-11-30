@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Calculator, Map, Sparkles } from 'lucide-react';
+import { ArrowRight, Calculator, Gift, Map, Sparkles } from 'lucide-react';
 import type { SharedTool } from '@/lib/dashboard-nav';
 import PersonAvatar from './PersonAvatar';
 import CreatorCredit from './CreatorCredit';
@@ -29,7 +29,7 @@ const TOOLS: {
     blurb: 'Track shared spend on a trip, then settle who owes whom.',
     meta: 'Multi-day · many bills',
     icon: Map,
-    accent: '#0f766e',
+    accent: '#0095f6',
     soft: 'rgba(15,118,110,0.12)',
   },
   {
@@ -38,8 +38,17 @@ const TOOLS: {
     blurb: 'One dinner bill, who paid what, and the shortest paybacks.',
     meta: 'Quick · shareable',
     icon: Calculator,
-    accent: '#b45309',
+    accent: '#f58529',
     soft: 'rgba(180,83,9,0.12)',
+  },
+  {
+    id: 'gift',
+    title: 'Gift pool',
+    blurb: 'Collect for a birthday, wedding, or farewell — see the goal and who’s in.',
+    meta: 'Contribute · shareable',
+    icon: Gift,
+    accent: '#ed4956',
+    soft: 'rgba(190,24,93,0.12)',
   },
 ];
 
@@ -121,7 +130,7 @@ export default function SharedToolsHub({ onOpenAccount, onOpenTool, userName = '
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.14, duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ delay: 0.2, duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             className="rounded-2xl border border-dashed px-4 py-4"
             style={{ borderColor: 'var(--border-soft)', background: 'transparent' }}
           >
@@ -137,7 +146,7 @@ export default function SharedToolsHub({ onOpenAccount, onOpenTool, userName = '
                   More coming
                 </p>
                 <p className="mt-0.5 text-sm leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  Recurring house bills, group pots, and other shared money tools will show up here.
+                  House shares, subscriptions, and other everyday shared tools will land here next.
                 </p>
               </div>
             </div>

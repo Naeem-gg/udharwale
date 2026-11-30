@@ -133,13 +133,13 @@ export const CATEGORY_CONFIG: Record<
   ExpenseCategory,
   { label: string; icon: string; tone: string; bg: string }
 > = {
-  food: { label: 'Food & Dining', icon: '', tone: '#b45309', bg: 'rgba(180,83,9,0.1)' },
-  stay: { label: 'Stay & Hotels', icon: '', tone: '#0f766e', bg: 'rgba(15,118,110,0.1)' },
-  transport: { label: 'Travel & Cabs', icon: '', tone: '#0e7490', bg: 'rgba(14,116,144,0.1)' },
-  activities: { label: 'Activities & Fun', icon: '', tone: '#047857', bg: 'rgba(4,120,87,0.1)' },
-  drinks: { label: 'Drinks & Nightlife', icon: '', tone: '#0f766e', bg: 'rgba(15,118,110,0.08)' },
-  shopping: { label: 'Shopping & Groceries', icon: '', tone: '#047857', bg: 'rgba(4,120,87,0.1)' },
-  general: { label: 'General / Misc', icon: '', tone: '#5f6f68', bg: 'rgba(95,111,104,0.1)' },
+  food: { label: 'Food & Dining', icon: '', tone: '#f58529', bg: 'rgba(245,133,41,0.1)' },
+  stay: { label: 'Stay & Hotels', icon: '', tone: '#0095f6', bg: 'rgba(0,149,246,0.1)' },
+  transport: { label: 'Travel & Cabs', icon: '', tone: '#405de6', bg: 'rgba(64,93,230,0.1)' },
+  activities: { label: 'Activities & Fun', icon: '', tone: '#00a878', bg: 'rgba(0,168,120,0.1)' },
+  drinks: { label: 'Drinks & Nightlife', icon: '', tone: '#833ab4', bg: 'rgba(131,58,180,0.1)' },
+  shopping: { label: 'Shopping & Groceries', icon: '', tone: '#e1306c', bg: 'rgba(225,48,108,0.1)' },
+  general: { label: 'General / Misc', icon: '', tone: '#8e8e8e', bg: 'rgba(142,142,142,0.1)' },
 };
 
 /**
@@ -472,7 +472,7 @@ export function getDemoTrip(currentUserName = 'You', contacts: Contact[] = []): 
     id: 'p_you',
     name: currentUserName || 'You',
     isCurrentUser: true,
-    avatarColor: 'bg-[#0f766e]',
+    avatarColor: 'bg-[#0095f6]',
   };
 
   const friend1 = contacts[0]?.name || 'Rahul';
@@ -483,19 +483,19 @@ export function getDemoTrip(currentUserName = 'You', contacts: Contact[] = []): 
     id: 'p_rahul',
     name: friend1,
     contactId: contacts[0]?.id,
-    avatarColor: 'bg-[#115e59]',
+    avatarColor: 'bg-[#833ab4]',
   };
   const p3: TripParticipant = {
     id: 'p_aman',
     name: friend2,
     contactId: contacts[1]?.id,
-    avatarColor: 'bg-[#134e4a]',
+    avatarColor: 'bg-[#e1306c]',
   };
   const p4: TripParticipant = {
     id: 'p_priya',
     name: friend3,
     contactId: contacts[2]?.id,
-    avatarColor: 'bg-[#0e7490]',
+    avatarColor: 'bg-[#405de6]',
   };
 
   const participants = [p1, p2, p3, p4];

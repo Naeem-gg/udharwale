@@ -15,7 +15,7 @@ export default async function Image() {
     (
       <div
         style={{
-          background: '#f4f1ec',
+          background: '#fafafa',
           width: '100%',
           height: '100%',
           display: 'flex',
@@ -42,7 +42,7 @@ export default async function Image() {
             display: 'flex',
             fontSize: 72,
             fontWeight: 800,
-            color: '#14201c',
+            color: '#262626',
             letterSpacing: '-0.04em',
             lineHeight: 1,
             marginBottom: 18,
@@ -55,7 +55,7 @@ export default async function Image() {
             display: 'flex',
             fontSize: 28,
             fontWeight: 600,
-            color: '#3d4f47',
+            color: '#8e8e8e',
             maxWidth: 760,
             lineHeight: 1.35,
           }}
@@ -68,7 +68,7 @@ export default async function Image() {
             marginTop: 28,
             fontSize: 18,
             fontWeight: 700,
-            color: '#0f766e',
+            color: '#0095f6',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
           }}

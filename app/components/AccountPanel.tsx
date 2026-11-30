@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode, type RefObject } from 'react';
+import Link from 'next/link';
 import { ArrowLeft, ChevronRight, LogOut, Share2, Smartphone } from 'lucide-react';
 import BrandMark from '@/app/components/BrandMark';
 import PersonAvatar from '@/app/components/PersonAvatar';
@@ -475,17 +476,27 @@ export default function AccountPanel({
                 </QuietList>
               </section>
 
-              <footer className="pt-4 pb-2 flex flex-col items-center gap-2 text-center">
-                <BrandMark size={40} />
-                <p className="text-sm font-bold" style={{ color: 'var(--text-secondary)' }}>
-                  {SITE_NAME}
-                </p>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  by {SITE_CREATOR}
-                </p>
-                <p className="text-[11px] font-bold" style={{ color: 'var(--primary)' }}>
-                  {SITE_HANDLE}
-                </p>
+              <footer className="pt-6 pb-2 flex flex-col items-center gap-2 text-center">
+                <Link
+                  href="/credits"
+                  className="flex flex-col items-center gap-2 rounded-2xl px-5 py-4 transition-opacity active:opacity-80"
+                  style={{ border: '1px dashed var(--border-soft)' }}
+                  aria-label={`About ${SITE_NAME} and credits`}
+                >
+                  <BrandMark size={40} />
+                  <p className="text-sm font-bold" style={{ color: 'var(--text-secondary)' }}>
+                    {SITE_NAME}
+                  </p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    by {SITE_CREATOR}
+                  </p>
+                  <p className="text-[11px] font-bold" style={{ color: 'var(--primary)' }}>
+                    {SITE_HANDLE}
+                  </p>
+                  <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.12em]" style={{ color: 'var(--text-faint)' }}>
+                    About & credits
+                  </p>
+                </Link>
               </footer>
             </div>
           </div>

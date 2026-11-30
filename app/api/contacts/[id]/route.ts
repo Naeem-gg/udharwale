@@ -30,31 +30,57 @@ export async function PUT(
       return NextResponse.json({ error: 'Contact not found' }, { status: 404 });
     }
 
-    if (name !== undefined) contact.name = name;
-    if (phone !== undefined) contact.phone = normalizePhone(phone) || phone;
-    if (email !== undefined) contact.email = email ? String(email).toLowerCase().trim() : undefined;
+    const $set: Record<string, unknown> = {};
+    const $unset: Record<string, 1> = {};
+
+    if (name !== undefined) $set.name = name;
+    if (phone !== undefined) $set.phone = normalizePhone(phone) || phone;
+
+    // Empty string must clear email — JSON omits `undefined`, so the client sends "".
+    // Assigning undefined on a mongoose doc does not remove the field; $unset does.
+    if (Object.prototype.hasOwnProperty.call(body, 'email')) {
+      const nextEmail =
+        email === null || email === undefined ? '' : String(email).toLowerCase().trim();
+      if (nextEmail) $set.email = nextEmail;
+      else $unset.email = 1;
+    }
+
     if (dueDate !== undefined) {
-      contact.dueDate =
+      $set.dueDate =
         typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : null;
     }
+
     if (upiId !== undefined) {
       if (upiId === null || String(upiId).trim() === '') {
-        (contact as any).upiId = undefined;
+        $unset.upiId = 1;
       } else {
         const next = normalizeUpiId(String(upiId));
         if (!isValidUpiId(next)) {
           return NextResponse.json({ error: 'Enter a valid UPI ID (e.g. name@oksbi)' }, { status: 400 });
         }
-        (contact as any).upiId = next;
+        $set.upiId = next;
       }
     }
+
     if (avatarSeed !== undefined) {
       // Linked friends keep their account avatar in the UI; local seed is a tiny preset id only.
-      (contact as any).avatarSeed = normalizeAvatarSeed(avatarSeed);
+      $set.avatarSeed = normalizeAvatarSeed(avatarSeed);
     }
 
-    await contact.save();
-    return NextResponse.json(serializeContactForUser(contact, 'owner'));
+    const update: Record<string, unknown> = {};
+    if (Object.keys($set).length) update.$set = $set;
+    if (Object.keys($unset).length) update.$unset = $unset;
+
+    if (Object.keys(update).length) {
+      await Contact.updateOne({ _id: contact._id }, update);
+    }
+
+    const refreshed = await Contact.findById(contact._id);
+    if (!refreshed) {
+      return NextResponse.json({ error: 'Contact not found' }, { status: 404 });
+    }
+
+    return NextResponse.json(serializeContactForUser(refreshed, 'owner'));
   } catch (error: any) {
     console.error('Error updating contact:', error);
     return NextResponse.json(

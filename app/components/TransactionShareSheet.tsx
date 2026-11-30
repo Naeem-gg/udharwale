@@ -95,12 +95,12 @@ export default function TransactionShareSheet({
     ].label;
   const ref = shortRef(transaction.id);
   const caption = buildTransactionShareMessage(data);
-  const ink = '#14201c';
-  const muted = '#5f6f68';
-  const paper = '#fffcf7';
-  const line = 'rgba(20,32,28,0.1)';
-  const accent = isGave ? '#0f766e' : '#9f1239';
-  const accentSoft = isGave ? 'rgba(15,118,110,0.12)' : 'rgba(159,18,57,0.1)';
+  const ink = '#262626';
+  const muted = '#8e8e8e';
+  const paper = '#ffffff';
+  const line = 'rgba(0,0,0,0.12)';
+  const accent = isGave ? '#0095f6' : '#ed4956';
+  const accentSoft = isGave ? 'rgba(0,149,246,0.12)' : 'rgba(237,73,86,0.1)';
   const fromName = isGave ? userName || 'You' : contactName;
   const toName = isGave ? contactName : userName || 'You';
   const statusLabel = isGave ? 'You gave' : 'You got';
@@ -275,7 +275,7 @@ export default function TransactionShareSheet({
               {/* Brand band */}
               <div
                 style={{
-                  background: `linear-gradient(135deg, ${accent} 0%, ${isGave ? '#0d9488' : '#be123c'} 100%)`,
+                  background: `linear-gradient(135deg, ${accent} 0%, ${isGave ? '#00376b' : '#c13584'} 100%)`,
                   padding: '18px 20px 16px',
                   color: '#fff',
                 }}
@@ -549,7 +549,7 @@ export default function TransactionShareSheet({
             disabled={!!busy}
             className="w-full h-12 rounded-2xl text-sm font-bold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
             style={{
-              background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 100%)',
+              background: 'linear-gradient(135deg, #0095f6 0%, #00376b 100%)',
               boxShadow: '0 10px 24px rgba(15,118,110,0.28)',
             }}
           >

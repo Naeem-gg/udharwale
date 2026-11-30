@@ -79,6 +79,9 @@ export default async function LandingPage() {
           <footer className="space-y-3 border-t border-[var(--border-soft)] pt-5 text-center text-[11px] text-muted-foreground">
             <CreatorCredit withProduct />
             <div className="flex items-center justify-center gap-4">
+              <Link href="/credits" className="hover:text-primary">
+                About & credits
+              </Link>
               <Link href="/privacy-policy" className="hover:text-primary">
                 Privacy
               </Link>

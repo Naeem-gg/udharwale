@@ -253,7 +253,7 @@ export default function SharedChatClient({ token }: { token: string }) {
                   className="mt-4 text-xs text-center rounded-xl px-3 py-2"
                   style={{
                     background: 'rgba(180,83,9,0.08)',
-                    color: '#b45309',
+                    color: '#f58529',
                     border: '1px solid rgba(180,83,9,0.2)',
                   }}
                 >

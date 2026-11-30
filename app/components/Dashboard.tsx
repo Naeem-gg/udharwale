@@ -13,6 +13,7 @@ import {
 } from './types';
 import TripExpensesView from './TripExpensesView';
 import BillSplitViewClient from './BillSplitViewClient';
+import GiftPoolViewClient from './GiftPoolViewClient';
 import SharedToolsHub from './SharedToolsHub';
 import {
   APP_SHARE_TEXT,
@@ -34,6 +35,13 @@ import { presetFromFallback, randomAvatarPreset, type AvatarPresetId } from '@/l
 import TransactionShareSheet, {
   type TransactionSharePayload,
 } from './TransactionShareSheet';
+import LedgerSharePreviewSheet, {
+  type LedgerSharePreviewKind,
+} from './LedgerSharePreviewSheet';
+import {
+  buildBalanceShareText,
+  buildLedgerShareText,
+} from '@/lib/ledger-share-text';
 import { buildBalanceReminders, formatReminderLabel } from '@/lib/reminders';
 import { digitsOnly, toWhatsAppPhone } from '@/lib/phone';
 import { buildUpiPayUrl, phoneToUpiPa, resolveUpiPayee } from '@/lib/upi';
@@ -60,6 +68,7 @@ import {
 import {
   Clock3,
   History,
+  Loader2,
   Pencil,
   Share2,
   Trash2,
@@ -105,6 +114,10 @@ export default function Dashboard() {
   const [profilePhone, setProfilePhone] = useState('');
   const [profileAvatarSeed, setProfileAvatarSeed] = useState<AvatarPresetId>('uw-a01');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isSavingContact, setIsSavingContact] = useState(false);
+  const [isSavingTx, setIsSavingTx] = useState(false);
+  const [isSharingLink, setIsSharingLink] = useState(false);
+  const [pendingWrites, setPendingWrites] = useState(0);
   const userKeyRef = useRef('');
   const contactsRef = useRef<Contact[]>([]);
   contactsRef.current = contacts;
@@ -134,6 +147,12 @@ export default function Dashboard() {
   const [isContactMenuOpen, setIsContactMenuOpen] = useState(false);
   const [profileContactId, setProfileContactId] = useState<string | null>(null);
   const [txSharePayload, setTxSharePayload] = useState<TransactionSharePayload | null>(null);
+  const [ledgerSharePreview, setLedgerSharePreview] = useState<{
+    kind: LedgerSharePreviewKind;
+    title: string;
+    text: string;
+  } | null>(null);
+  const [ledgerSharePreparing, setLedgerSharePreparing] = useState(false);
   const [detailTx, setDetailTx] = useState<Transaction | null>(null);
   const [showBalances, setShowBalances] = useState(false);
   const [peekingContactId, setPeekingContactId] = useState<string | null>(null);
@@ -494,8 +513,18 @@ export default function Dashboard() {
   // Note: Contacts are now written directly to Mongoose backend via API endpoints.
   // This helper updates local React state for instantaneous UI responsiveness.
   const saveContactsState = (newContacts: Contact[]) => {
+    contactsRef.current = newContacts;
     setContacts(newContacts);
     if (userKeyRef.current) writeContactsCache(userKeyRef.current, newContacts);
+  };
+
+  const trackWrite = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    setPendingWrites((n) => n + 1);
+    try {
+      return await fn();
+    } finally {
+      setPendingWrites((n) => Math.max(0, n - 1));
+    }
   };
 
 
@@ -778,7 +807,7 @@ export default function Dashboard() {
   // --- Handlers: Add/Edit Friend ---
   const handleAddContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contactName.trim() || !contactPhone.trim()) return;
+    if (!contactName.trim() || !contactPhone.trim() || isSavingContact) return;
 
     const newContactId = 'c_' + Date.now();
     const newTransactions: Transaction[] = [];
@@ -808,81 +837,137 @@ export default function Dashboard() {
       createdAt: new Date().toISOString(),
     };
 
-    try {
-      const res = await fetch('/api/contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newContact),
+    const snapshot = contactsRef.current;
+    const payload = { ...newContact };
+    setIsSavingContact(true);
+    saveContactsState([newContact, ...snapshot]);
+    setContactName('');
+    setContactPhone('');
+    setContactEmail('');
+    setContactAvatarSeed(randomAvatarPreset());
+    setContactInitialBalance('');
+    setContactInitialType('credit');
+    setShowAddEmail(false);
+    setShowAddOpeningBalance(false);
+    setIsAddContactOpen(false);
+    openContactChat(newContactId);
+
+    const syncAdd = () =>
+      trackWrite(async () => {
+        const res = await fetch('/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          throw new Error(errorData.error || 'Server error');
+        }
+        const saved = await res.json().catch(() => payload);
+        saveContactsState(
+          contactsRef.current.map((c) => (c.id === newContactId ? { ...c, ...saved } : c))
+        );
       });
 
-      if (res.ok) {
-        const saved = await res.json().catch(() => newContact);
-        saveContactsState([{ ...newContact, ...saved }, ...contacts]);
-        // Reset Form
-        setContactName('');
-        setContactPhone('');
-        setContactEmail('');
-        setContactAvatarSeed(randomAvatarPreset());
-        setContactInitialBalance('');
-        setContactInitialType('credit');
-        setShowAddEmail(false);
-        setShowAddOpeningBalance(false);
-        setIsAddContactOpen(false);
-        openContactChat(newContactId);
-      } else {
-        const errorData = await res.json();
-        showToast(`Failed to add contact: ${errorData.error || 'Server error'}`, 'error');
-      }
+    try {
+      await syncAdd();
     } catch (err) {
       console.error('Error adding contact to backend:', err);
-      showToast('An error occurred while communicating with the database.', 'error');
+      saveContactsState(snapshot);
+      setSelectedContactId(null);
+      setMobileView('list');
+      replaceDashboardNav({ tab: 'ledgers', contactId: null, tripId: null });
+      showToast(err instanceof Error ? err.message : 'Could not add friend', 'error', {
+        action: {
+          label: 'Retry',
+          onClick: () => {
+            setContactName(payload.name);
+            setContactPhone(payload.phone);
+            setContactEmail(payload.email || '');
+            setContactAvatarSeed((payload.avatarSeed as AvatarPresetId) || randomAvatarPreset());
+            setIsAddContactOpen(true);
+          },
+        },
+      });
+    } finally {
+      setIsSavingContact(false);
     }
   };
 
-  const handleEditContactSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedContactId || !contactName.trim() || !contactPhone.trim()) return;
+  const handleEditContactSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!selectedContactId || !contactName.trim() || !contactPhone.trim() || isSavingContact) return;
+
+    const contactId = selectedContactId;
+    const patch = {
+      name: contactName.trim(),
+      phone: contactPhone.trim(),
+      email: contactEmail.trim(),
+      dueDate: contactDueDate || null,
+      avatarSeed: contactAvatarSeed,
+    };
+    const snapshot = contactsRef.current;
+    const optimistic = snapshot.map((c) =>
+      c.id === contactId
+        ? {
+            ...c,
+            name: patch.name,
+            phone: patch.phone,
+            email: patch.email || undefined,
+            avatarSeed: patch.avatarSeed,
+            dueDate: patch.dueDate,
+          }
+        : c
+    );
+
+    setIsSavingContact(true);
+    saveContactsState(optimistic);
+    setIsEditContactOpen(false);
 
     try {
-      const res = await fetch(`/api/contacts/${selectedContactId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: contactName.trim(),
-          phone: contactPhone.trim(),
-          email: contactEmail.trim() || undefined,
-          dueDate: contactDueDate || null,
-          avatarSeed: contactAvatarSeed,
-        }),
-      });
-
-      if (res.ok) {
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          throw new Error(errorData.error || 'Server error');
+        }
         const updatedContact = await res.json();
-        const updatedContacts = contacts.map(c =>
-          c.id === selectedContactId
-            ? {
-                ...c,
-                name: updatedContact.name,
-                phone: updatedContact.phone,
-                email: updatedContact.email,
-                upiId: updatedContact.upiId || undefined,
-                upiLocked: updatedContact.upiLocked,
-                avatarSeed: updatedContact.avatarSeed || contactAvatarSeed,
-                avatarLocked: updatedContact.avatarLocked,
-                dueDate: updatedContact.dueDate || null,
-              }
-            : c
+        saveContactsState(
+          contactsRef.current.map((c) =>
+            c.id === contactId
+              ? {
+                  ...c,
+                  name: updatedContact.name,
+                  phone: updatedContact.phone,
+                  email: updatedContact.email || undefined,
+                  upiId: updatedContact.upiId || undefined,
+                  upiLocked: updatedContact.upiLocked,
+                  avatarSeed: updatedContact.avatarSeed || patch.avatarSeed,
+                  avatarLocked: updatedContact.avatarLocked,
+                  dueDate: updatedContact.dueDate || null,
+                }
+              : c
+          )
         );
-        saveContactsState(updatedContacts);
-        setIsEditContactOpen(false);
-        showToast('Contact updated successfully', 'success');
-      } else {
-        const errorData = await res.json();
-        showToast(`Failed to update contact: ${errorData.error || 'Server error'}`, 'error');
-      }
+      });
     } catch (err) {
       console.error('Error updating contact:', err);
-      showToast('An error occurred while communicating with the database.', 'error');
+      saveContactsState(snapshot);
+      showToast(err instanceof Error ? err.message : 'Could not update contact', 'error', {
+        action: {
+          label: 'Retry',
+          onClick: () => {
+            const c = snapshot.find((x) => x.id === contactId);
+            if (c) openEditContactFor({ ...c, ...patch, email: patch.email || undefined });
+          },
+        },
+      });
+    } finally {
+      setIsSavingContact(false);
     }
   };
 
@@ -987,25 +1072,28 @@ export default function Dashboard() {
     });
     if (!confirmed) return;
 
-    try {
-      const res = await fetch(`/api/contacts/${contactId}`, {
-        method: 'DELETE',
-      });
+    const snapshot = contactsRef.current;
+    const remaining = snapshot.filter((c) => c.id !== contactId);
+    saveContactsState(remaining);
+    setSelectedContactId(null);
+    setProfileContactId(null);
+    setMobileView('list');
+    replaceDashboardNav({ tab: 'ledgers', contactId: null, tripId: null });
 
-      if (res.ok) {
-        const remaining = contacts.filter((c) => c.id !== contactId);
-        saveContactsState(remaining);
-        setSelectedContactId(null);
-        setMobileView('list');
-        replaceDashboardNav({ tab: 'ledgers', contactId: null, tripId: null });
-        showToast('Contact deleted', 'success');
-      } else {
-        const errorData = await res.json();
-        showToast(`Failed to delete contact: ${errorData.error || 'Server error'}`, 'error');
-      }
+    try {
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          throw new Error(errorData.error || 'Server error');
+        }
+      });
     } catch (err) {
       console.error('Error deleting contact from backend:', err);
-      showToast('An error occurred while deleting the contact.', 'error');
+      saveContactsState(snapshot);
+      showToast(err instanceof Error ? err.message : 'Could not delete contact', 'error', {
+        action: { label: 'Retry', onClick: () => void handleDeleteContact(contactId) },
+      });
     }
   };
 
@@ -1038,98 +1126,146 @@ export default function Dashboard() {
 
   const handleTransactionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedContactId || !txAmount) return;
+    if (!selectedContactId || !txAmount || isSavingTx) return;
 
     const amt = parseFloat(txAmount);
     if (isNaN(amt) || amt <= 0) return;
 
+    const contactId = selectedContactId;
     const txDesc = txRemark.trim() || 'No description';
+    const editing = editingTransaction;
+    const snapshot = contactsRef.current;
+
+    const body = {
+      amount: amt,
+      type: txType,
+      remark: txDesc,
+      mode: txMode,
+      category: txCategory,
+      date: txDate,
+      dueDate: txDueDate || null,
+    };
+
+    setIsSavingTx(true);
+
+    if (editing) {
+      const optimisticTx: Transaction = {
+        ...editing,
+        ...body,
+        updatedAt: new Date().toISOString(),
+      };
+      const optimistic = snapshot.map((c) => {
+        if (c.id !== contactId) return c;
+        return {
+          ...c,
+          transactions: c.transactions.map((t) => (t.id === editing.id ? optimisticTx : t)),
+        };
+      });
+      saveContactsState(optimistic);
+      setIsAddTransactionOpen(false);
+      setEditingTransaction(null);
+      const editedContact = optimistic.find((c) => c.id === contactId);
+      if (editedContact && getContactBalance(editedContact) === 0) {
+        setTimeout(() => triggerConfetti(), 150);
+      }
+
+      try {
+        await trackWrite(async () => {
+          const res = await fetch(`/api/contacts/${contactId}/transactions/${editing.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) throw new Error('Failed to update entry');
+          const updatedTx = await res.json();
+          saveContactsState(
+            contactsRef.current.map((c) => {
+              if (c.id !== contactId) return c;
+              return {
+                ...c,
+                transactions: c.transactions.map((t) => (t.id === editing.id ? updatedTx : t)),
+              };
+            })
+          );
+        });
+      } catch (err) {
+        console.error('Error updating transaction:', err);
+        saveContactsState(snapshot);
+        showToast('Could not update entry', 'error', {
+          action: {
+            label: 'Retry',
+            onClick: () => handleOpenEditTx(editing),
+          },
+        });
+      } finally {
+        setIsSavingTx(false);
+      }
+      return;
+    }
+
+    const newTxId = 'tx_' + Date.now();
+    const optimisticTx: Transaction = {
+      id: newTxId,
+      ...body,
+      createdAt: new Date().toISOString(),
+    };
+    const optimistic = snapshot.map((c) => {
+      if (c.id !== contactId) return c;
+      return { ...c, transactions: [...c.transactions, optimisticTx] };
+    });
+    saveContactsState(optimistic);
+    setIsAddTransactionOpen(false);
+    setEditingTransaction(null);
+    const createdContact = optimistic.find((c) => c.id === contactId);
+    if (createdContact && getContactBalance(createdContact) === 0) {
+      setTimeout(() => triggerConfetti(), 150);
+    }
 
     try {
-      if (editingTransaction) {
-        // Edit Mode
-        const res = await fetch(`/api/contacts/${selectedContactId}/transactions/${editingTransaction.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            amount: amt,
-            type: txType,
-            remark: txDesc,
-            mode: txMode,
-            category: txCategory,
-            date: txDate,
-            dueDate: txDueDate || null,
-          }),
-        });
-
-        if (res.ok) {
-          const updatedTx = await res.json();
-          const updatedContacts = contacts.map((c) => {
-            if (c.id !== selectedContactId) return c;
-            return {
-              ...c,
-              transactions: c.transactions.map((t) => t.id === editingTransaction.id ? updatedTx : t),
-            };
-          });
-
-          saveContactsState(updatedContacts);
-          setIsAddTransactionOpen(false);
-          setEditingTransaction(null);
-
-          const updatedContact = updatedContacts.find((c) => c.id === selectedContactId);
-          if (updatedContact && getContactBalance(updatedContact) === 0) {
-            setTimeout(() => triggerConfetti(), 150);
-          }
-        } else {
-          showToast('Failed to update transaction on backend.', 'error');
-        }
-      } else {
-        // Add Mode
-        const newTxId = 'tx_' + Date.now();
-        const res = await fetch(`/api/contacts/${selectedContactId}/transactions`, {
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}/transactions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: newTxId,
-            amount: amt,
-            type: txType,
-            remark: txDesc,
-            mode: txMode,
-            category: txCategory,
-            date: txDate,
-            dueDate: txDueDate || null,
-          }),
+          body: JSON.stringify({ id: newTxId, ...body }),
         });
-
-        if (res.ok) {
-          const createdTx = await res.json();
-          const updatedContacts = contacts.map((c) => {
-            if (c.id !== selectedContactId) return c;
+        if (!res.ok) throw new Error('Failed to record entry');
+        const createdTx = await res.json();
+        saveContactsState(
+          contactsRef.current.map((c) => {
+            if (c.id !== contactId) return c;
             return {
               ...c,
-              transactions: [...c.transactions, createdTx],
+              transactions: c.transactions.map((t) => (t.id === newTxId ? createdTx : t)),
             };
-          });
-
-          saveContactsState(updatedContacts);
-          setIsAddTransactionOpen(false);
-          setEditingTransaction(null);
-
-          const updatedContact = updatedContacts.find((c) => c.id === selectedContactId);
-          if (updatedContact && getContactBalance(updatedContact) === 0) {
-            setTimeout(() => triggerConfetti(), 150);
-          }
-        } else {
-          showToast('Failed to record transaction on backend.', 'error');
-        }
-      }
+          })
+        );
+      });
     } catch (err) {
       console.error('Error submitting transaction:', err);
-      showToast('An error occurred while saving transaction data.', 'error');
+      saveContactsState(snapshot);
+      showToast('Could not save entry', 'error', {
+        action: {
+          label: 'Retry',
+          onClick: () => {
+            setTxAmount(String(amt));
+            setTxType(txType);
+            setTxRemark(txDesc === 'No description' ? '' : txDesc);
+            setTxMode(txMode);
+            setTxCategory(txCategory);
+            setTxDate(txDate);
+            setTxDueDate(txDueDate);
+            setEditingTransaction(null);
+            setIsAddTransactionOpen(true);
+          },
+        },
+      });
+    } finally {
+      setIsSavingTx(false);
     }
   };
 
   const handleDeleteTransaction = async (txId: string) => {
+    if (!selectedContactId) return;
     const confirmed = await confirmAction({
       title: 'Delete transaction?',
       message: 'The entry is soft-deleted and kept in change history so both sides stay accountable.',
@@ -1138,22 +1274,33 @@ export default function Dashboard() {
     });
     if (!confirmed) return;
 
-    try {
-      const res = await fetch(`/api/contacts/${selectedContactId}/transactions/${txId}`, {
-        method: 'DELETE',
-      });
+    const contactId = selectedContactId;
+    const snapshot = contactsRef.current;
+    const optimistic = snapshot.map((c) => {
+      if (c.id !== contactId) return c;
+      return {
+        ...c,
+        transactions: c.transactions.filter((t) => t.id !== txId),
+      };
+    });
+    saveContactsState(optimistic);
+    setIsAddTransactionOpen(false);
+    setEditingTransaction(null);
+    setDetailTx(null);
 
-      if (res.ok) {
-        await loadContacts();
-        setIsAddTransactionOpen(false);
-        setEditingTransaction(null);
-        showToast('Transaction deleted (saved in history)', 'success');
-      } else {
-        showToast('Failed to delete transaction on backend.', 'error');
-      }
+    try {
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}/transactions/${txId}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error('Failed to delete entry');
+      });
     } catch (err) {
       console.error('Error deleting transaction:', err);
-      showToast('An error occurred while deleting the transaction.', 'error');
+      saveContactsState(snapshot);
+      showToast('Could not delete entry', 'error', {
+        action: { label: 'Retry', onClick: () => void handleDeleteTransaction(txId) },
+      });
     }
   };
 
@@ -1258,31 +1405,48 @@ export default function Dashboard() {
       tone: 'danger',
     });
     if (!confirmed) return;
+    const contactId = selectedContactId;
+    const snapshot = contactsRef.current;
+    saveContactsState(
+      snapshot.map((c) =>
+        c.id === contactId ? { ...c, peerLinked: false, peerUserId: undefined } : c
+      )
+    );
     try {
-      const res = await fetch(`/api/contacts/${selectedContactId}/unlink`, { method: 'POST' });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || 'Failed to unlink');
-      }
-      showToast('Peer unlinked', 'success');
-      await loadContacts();
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}/unlink`, { method: 'POST' });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || 'Failed to unlink');
+        }
+        await loadContacts({ silent: true });
+      });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to unlink', 'error');
+      saveContactsState(snapshot);
+      showToast(err instanceof Error ? err.message : 'Failed to unlink', 'error', {
+        action: { label: 'Retry', onClick: () => void handleUnlinkPeer() },
+      });
     }
   };
 
   const handleRestoreTransaction = async (txId: string) => {
     if (!selectedContactId) return;
+    const contactId = selectedContactId;
+    setHistoryTx(null);
+    showToast('Restoring entry…', 'info', { durationMs: 1400 });
     try {
-      const res = await fetch(`/api/contacts/${selectedContactId}/transactions/${txId}/restore`, {
-        method: 'POST',
+      await trackWrite(async () => {
+        const res = await fetch(`/api/contacts/${contactId}/transactions/${txId}/restore`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error('Restore failed');
+        await loadContacts({ silent: true });
       });
-      if (!res.ok) throw new Error('Restore failed');
       showToast('Transaction restored', 'success');
-      setHistoryTx(null);
-      await loadContacts();
     } catch {
-      showToast('Could not restore transaction', 'error');
+      showToast('Could not restore transaction', 'error', {
+        action: { label: 'Retry', onClick: () => void handleRestoreTransaction(txId) },
+      });
     }
   };
 
@@ -1405,57 +1569,6 @@ export default function Dashboard() {
     );
   };
 
-  const formatBalanceLine = (balance: number) => {
-    if (balance > 0) return `You need to give me ₹${balance.toLocaleString('en-IN')}`;
-    if (balance < 0) return `I need to give you ₹${Math.abs(balance).toLocaleString('en-IN')}`;
-    return 'All settled — nothing left to pay';
-  };
-
-  const buildBalanceShareMessage = (shareUrl?: string) => {
-    if (!selectedContact) return '';
-    const balance = getContactBalance(selectedContact);
-    let text = `Hi ${selectedContact.name},\n\n`;
-    text += `Between us right now:\n${formatBalanceLine(balance)}\n`;
-    if (shareUrl) text += `\nSee our chat here:\n${shareUrl}\n`;
-    text += `\n— Udharwale`;
-    return text;
-  };
-
-  const buildLedgerMessage = (shareUrl?: string) => {
-    if (!selectedContact) return '';
-
-    const balance = getContactBalance(selectedContact);
-    const name = selectedContact.name;
-    let text = `Hi ${name},\n\nHere's our full record:\n\n`;
-
-    const txsToShare = [...selectedContact.transactions].sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-    );
-
-    if (txsToShare.length === 0) {
-      text += `Nothing listed yet.\n`;
-    } else {
-      txsToShare.forEach((t) => {
-        const isGave = t.type === 'gave';
-        const formattedDate = new Date(t.date).toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-        });
-        const amountStr = `₹${t.amount.toLocaleString('en-IN')}`;
-        text += `• ${formattedDate}: ${t.remark} (${isGave ? 'I paid' : 'You paid'} ${amountStr})\n`;
-      });
-    }
-
-    text += `\n${formatBalanceLine(balance)}\n`;
-
-    if (shareUrl) {
-      text += `\nOpen the full chat here:\n${shareUrl}\n`;
-    }
-
-    text += `\nThank you!`;
-    return text;
-  };
-
   const copyTextToClipboard = async (text: string, successMsg: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -1529,13 +1642,18 @@ export default function Dashboard() {
   };
 
   const handleCopyChatLink = async () => {
-    if (!selectedContact) return;
+    if (!selectedContact || isSharingLink) return;
+    setIsSharingLink(true);
     try {
       const shareUrl = await getOrCreateShareUrl(selectedContact.id);
       await copyTextToClipboard(shareUrl, 'Chat link copied');
     } catch (err) {
       console.error(err);
-      showToast('Could not create chat link', 'error');
+      showToast('Could not create chat link', 'error', {
+        action: { label: 'Retry', onClick: () => void handleCopyChatLink() },
+      });
+    } finally {
+      setIsSharingLink(false);
     }
   };
 
@@ -1558,38 +1676,50 @@ export default function Dashboard() {
   const handleShareChatLinkPromo = async (contactId?: string) => {
     const contact =
       (contactId ? contacts.find((c) => c.id === contactId) : null) || selectedContact;
-    if (!contact) return;
+    if (!contact || isSharingLink) return;
+    setIsSharingLink(true);
     try {
       const shareUrl = await getOrCreateShareUrl(contact.id);
       const text = getChatShareMessage(shareUrl);
       await sharePreparedText(`Chat with ${contact.name}`, text);
     } catch (err) {
       console.error(err);
-      showToast('Could not prepare chat link', 'error');
+      showToast('Could not prepare chat link', 'error', {
+        action: { label: 'Retry', onClick: () => void handleShareChatLinkPromo(contact.id) },
+      });
+    } finally {
+      setIsSharingLink(false);
     }
   };
 
-  const handleShareBalance = async () => {
+  const openLedgerSharePreview = async (kind: LedgerSharePreviewKind) => {
     if (!selectedContact) return;
+    setLedgerSharePreparing(true);
+    setLedgerSharePreview({
+      kind,
+      title: kind === 'balance' ? `Balance with ${selectedContact.name}` : `Money record with ${selectedContact.name}`,
+      text: '',
+    });
     try {
       const shareUrl = await getOrCreateShareUrl(selectedContact.id);
-      const text = buildBalanceShareMessage(shareUrl);
-      await sharePreparedText(`Balance with ${selectedContact.name}`, text);
+      const balance = getContactBalance(selectedContact);
+      const text =
+        kind === 'balance'
+          ? buildBalanceShareText(selectedContact, balance, shareUrl)
+          : buildLedgerShareText(selectedContact, balance, shareUrl);
+      setLedgerSharePreview({
+        kind,
+        title: kind === 'balance' ? `Balance with ${selectedContact.name}` : `Money record with ${selectedContact.name}`,
+        text,
+      });
     } catch (err) {
       console.error(err);
-      showToast('Could not prepare chat link', 'error');
-    }
-  };
-
-  const handleShareLedgerDetails = async () => {
-    if (!selectedContact) return;
-    try {
-      const shareUrl = await getOrCreateShareUrl(selectedContact.id);
-      const text = buildLedgerMessage(shareUrl);
-      await sharePreparedText(`Money record with ${selectedContact.name}`, text);
-    } catch (err) {
-      console.error(err);
-      showToast('Could not prepare chat link', 'error');
+      setLedgerSharePreview(null);
+      showToast('Could not prepare message', 'error', {
+        action: { label: 'Retry', onClick: () => void openLedgerSharePreview(kind) },
+      });
+    } finally {
+      setLedgerSharePreparing(false);
     }
   };
 
@@ -1632,16 +1762,29 @@ export default function Dashboard() {
   };
 
   // ─── Toast System ───────────────────────────────────────────────────────
-  const [toasts, setToasts] = React.useState<{ id: number; type: 'success' | 'error' | 'info' | 'warn'; msg: string; leaving?: boolean }[]>([]);
+  type ToastItem = {
+    id: number;
+    type: 'success' | 'error' | 'info' | 'warn';
+    msg: string;
+    leaving?: boolean;
+    action?: { label: string; onClick: () => void };
+  };
+  const [toasts, setToasts] = React.useState<ToastItem[]>([]);
   const toastCounter = React.useRef(0);
-  const showToast = React.useCallback((msg: string, type: 'success' | 'error' | 'info' | 'warn' = 'info') => {
-    const id = ++toastCounter.current;
-    setToasts(prev => [...prev, { id, type, msg }]);
-    setTimeout(() => {
-      setToasts(prev => prev.map(t => t.id === id ? { ...t, leaving: true } : t));
-      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 300);
-    }, 3800);
+  const dismissToast = React.useCallback((id: number) => {
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 300);
   }, []);
+  const showToast = React.useCallback((
+    msg: string,
+    type: 'success' | 'error' | 'info' | 'warn' = 'info',
+    opts?: { action?: { label: string; onClick: () => void }; durationMs?: number }
+  ) => {
+    const id = ++toastCounter.current;
+    setToasts((prev) => [...prev, { id, type, msg, action: opts?.action }]);
+    const duration = opts?.durationMs ?? (opts?.action ? 8000 : type === 'error' ? 5200 : 3800);
+    setTimeout(() => dismissToast(id), duration);
+  }, [dismissToast]);
 
   const confirmAction = React.useCallback((options: {
     title: string;
@@ -2087,6 +2230,7 @@ export default function Dashboard() {
   // Phone/PWA back closes overlays; chat/trips use URL history (dashboard-nav)
   useHistoryLayer(!!detailTx, () => setDetailTx(null));
   useHistoryLayer(!!txSharePayload, () => setTxSharePayload(null));
+  useHistoryLayer(!!ledgerSharePreview, () => setLedgerSharePreview(null));
   useHistoryLayer(isAddTransactionOpen, () => {
     setIsAddTransactionOpen(false);
     setEditingTransaction(null);
@@ -2105,12 +2249,32 @@ export default function Dashboard() {
 
       {/* ── Toast Container ─────────────────────────── */}
       <div className="toast-container">
+        {pendingWrites > 0 ? (
+          <div className="toast toast-info" style={{ opacity: 0.95 }}>
+            <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+            <span>Saving…</span>
+          </div>
+        ) : null}
         {toasts.map(t => (
           <div key={t.id} className={`toast toast-${t.type}${t.leaving ? ' leaving' : ''}`}>
             <span className="shrink-0 text-base">
               {t.type === 'success' ? '✅' : t.type === 'error' ? '❌' : t.type === 'warn' ? '⚠️' : 'ℹ️'}
             </span>
-            <span>{t.msg}</span>
+            <span className="min-w-0 flex-1">{t.msg}</span>
+            {t.action ? (
+              <button
+                type="button"
+                className="shrink-0 text-xs font-extrabold uppercase tracking-wide px-2 py-1 rounded-lg"
+                style={{ background: 'var(--bg-raised)', color: 'inherit', border: '1px solid var(--border-soft)' }}
+                onClick={() => {
+                  const run = t.action?.onClick;
+                  dismissToast(t.id);
+                  run?.();
+                }}
+              >
+                {t.action.label}
+              </button>
+            ) : null}
           </div>
         ))}
       </div>
@@ -2132,6 +2296,28 @@ export default function Dashboard() {
         data={txSharePayload}
         onClose={() => setTxSharePayload(null)}
         showToast={showToast}
+      />
+
+      <LedgerSharePreviewSheet
+        open={!!ledgerSharePreview}
+        kind={ledgerSharePreview?.kind || 'balance'}
+        contactName={selectedContact?.name || ''}
+        text={ledgerSharePreview?.text || ''}
+        busy={ledgerSharePreparing}
+        onClose={() => setLedgerSharePreview(null)}
+        onShare={async () => {
+          if (!ledgerSharePreview?.text) return;
+          await sharePreparedText(ledgerSharePreview.title, ledgerSharePreview.text);
+          setLedgerSharePreview(null);
+        }}
+        onCopy={async () => {
+          if (!ledgerSharePreview?.text) return;
+          const ok = await copyTextToClipboard(
+            ledgerSharePreview.text,
+            'Message copied — paste it anywhere'
+          );
+          if (ok) setLedgerSharePreview(null);
+        }}
       />
 
       {detailTx && selectedContact && (() => {
@@ -2386,7 +2572,7 @@ export default function Dashboard() {
                       <div
                         key={index}
                         className="h-1.5 rounded-full"
-                        style={{ background: index < passwordScore ? '#34d399' : 'var(--bg-raised)' }}
+                        style={{ background: index < passwordScore ? '#00a878' : 'var(--bg-raised)' }}
                       />
                     ))}
                   </div>
@@ -2690,7 +2876,7 @@ export default function Dashboard() {
                       border: '1px dashed rgba(180,83,9,0.35)',
                     }}
                   >
-                    <p className="text-[11px] font-bold" style={{ color: '#b45309' }}>
+                    <p className="text-[11px] font-bold" style={{ color: '#f58529' }}>
                       Practice examples — not real people
                     </p>
                     <p className="text-[10px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
@@ -2709,7 +2895,7 @@ export default function Dashboard() {
                           ? f === 'credit' ? 'rgba(16,185,129,0.15)' : f === 'debit' ? 'rgba(244,63,94,0.15)' : f === 'settled' ? 'rgba(15,118,110,0.15)' : 'rgba(15,118,110,0.15)'
                           : 'var(--bg-raised)',
                         color: statusFilter === f
-                          ? f === 'credit' ? '#6ee7b7' : f === 'debit' ? '#fda4af' : f === 'settled' ? 'var(--primary)' : 'var(--primary)'
+                          ? f === 'credit' ? '#1ec28f' : f === 'debit' ? '#f56073' : f === 'settled' ? 'var(--primary)' : 'var(--primary)'
                           : 'var(--text-muted)',
                         border: `1px solid ${statusFilter === f ? 'rgba(255,255,255,0.1)' : 'var(--border-muted)'}`,
                       }}>
@@ -2742,7 +2928,7 @@ export default function Dashboard() {
                         className="group inline-flex items-center gap-2.5 rounded-2xl px-5 py-3 text-sm font-bold animate-fade-slide-up active:scale-[0.98] transition-transform"
                         style={{
                           animationDelay: '0.2s',
-                          background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #0f766e) 100%)',
+                          background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #00376b) 100%)',
                           color: 'var(--primary-foreground)',
                           boxShadow: '0 8px 24px color-mix(in srgb, var(--primary) 35%, transparent)',
                         }}
@@ -2826,7 +3012,7 @@ export default function Dashboard() {
                                       className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
                                       style={{
                                         background: 'rgba(180,83,9,0.14)',
-                                        color: '#b45309',
+                                        color: '#f58529',
                                         border: '1px dashed rgba(180,83,9,0.4)',
                                       }}
                                     >
@@ -2838,7 +3024,7 @@ export default function Dashboard() {
                                       className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
                                       style={{
                                         background: contact.role === 'peer' ? 'rgba(6,182,212,0.15)' : 'rgba(15,118,110,0.15)',
-                                        color: contact.role === 'peer' ? '#22d3ee' : 'var(--primary)',
+                                        color: contact.role === 'peer' ? '#0095f6' : 'var(--primary)',
                                       }}
                                     >
                                       {contact.role === 'peer' ? 'Linked' : 'Shared'}
@@ -2852,7 +3038,7 @@ export default function Dashboard() {
                                           dueReminder.urgency === 'overdue'
                                             ? 'rgba(244,63,94,0.15)'
                                             : 'rgba(245,158,11,0.15)',
-                                        color: dueReminder.urgency === 'overdue' ? '#fb7185' : '#fbbf24',
+                                        color: dueReminder.urgency === 'overdue' ? '#ed4956' : '#f58529',
                                       }}
                                     >
                                       {dueReminder.urgency === 'overdue' ? 'Overdue' : 'Due'}
@@ -2956,7 +3142,7 @@ export default function Dashboard() {
                                   className="shrink-0 text-[8px] font-bold uppercase px-1.5 py-0.5 rounded"
                                   style={{
                                     background: 'rgba(180,83,9,0.14)',
-                                    color: '#b45309',
+                                    color: '#f58529',
                                     border: '1px dashed rgba(180,83,9,0.4)',
                                   }}
                                 >
@@ -2965,7 +3151,7 @@ export default function Dashboard() {
                               )}
                               {(selectedContact.role === 'peer' || selectedContact.peerLinked) && (
                                 <span className="shrink-0 text-[8px] font-bold uppercase px-1.5 py-0.5 rounded-full"
-                                  style={{ background: 'rgba(6,182,212,0.18)', color: '#22d3ee' }}>
+                                  style={{ background: 'rgba(0,149,246,0.18)', color: '#0095f6' }}>
                                   Both edit
                                 </span>
                               )}
@@ -2974,7 +3160,7 @@ export default function Dashboard() {
                               className="text-[10px] font-semibold truncate leading-tight"
                               style={{
                                 color:
-                                  contactBal > 0 ? '#34d399' : contactBal < 0 ? '#fb7185' : 'var(--text-muted)',
+                                  contactBal > 0 ? '#00a878' : contactBal < 0 ? '#ed4956' : 'var(--text-muted)',
                               }}
                             >
                               {contactBal === 0
@@ -3006,7 +3192,8 @@ export default function Dashboard() {
                         <button
                           type="button"
                           onClick={() => void handleShareChatLinkPromo()}
-                          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 backdrop-blur-md"
+                          disabled={isSharingLink}
+                          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 backdrop-blur-md disabled:opacity-60"
                           style={{
                             background: 'color-mix(in srgb, var(--primary) 18%, var(--bg-surface))',
                             border: '1px solid var(--border-soft)',
@@ -3015,7 +3202,11 @@ export default function Dashboard() {
                           aria-label="Share chat link"
                           title="Share link"
                         >
-                          <Share2 className="w-4 h-4" />
+                          {isSharingLink ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Share2 className="w-4 h-4" />
+                          )}
                         </button>
                       ) : null}
 
@@ -3086,7 +3277,7 @@ export default function Dashboard() {
                           border: '1px dashed rgba(180,83,9,0.35)',
                         }}
                       >
-                        <p className="text-[11px] font-bold" style={{ color: '#b45309' }}>
+                        <p className="text-[11px] font-bold" style={{ color: '#f58529' }}>
                           Sample friend — practice only
                         </p>
                         <p className="text-[10px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
@@ -3146,7 +3337,7 @@ export default function Dashboard() {
                                   >
                                     <p
                                       className="text-[11px] font-bold"
-                                      style={{ color: isGave ? '#34d399' : '#fb7185' }}
+                                      style={{ color: isGave ? '#00a878' : '#ed4956' }}
                                     >
                                       {isGave ? 'You gave' : 'You got'}
                                     </p>
@@ -3341,7 +3532,7 @@ export default function Dashboard() {
                                 type="button"
                                 onClick={() => {
                                   setIsContactMenuOpen(false);
-                                  void handleShareBalance();
+                                  void openLedgerSharePreview('balance');
                                 }}
                                 className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
                                 style={{ color: 'var(--text-primary)' }}
@@ -3352,7 +3543,7 @@ export default function Dashboard() {
                                 type="button"
                                 onClick={() => {
                                   setIsContactMenuOpen(false);
-                                  void handleShareLedgerDetails();
+                                  void openLedgerSharePreview('details');
                                 }}
                                 className="w-full text-left px-3 py-3 rounded-xl text-sm font-semibold"
                                 style={{ color: 'var(--text-primary)' }}
@@ -3434,6 +3625,16 @@ export default function Dashboard() {
             {activeTab === 'shared' && sharedTool === 'split' && (
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <BillSplitViewClient
+                  contacts={contacts}
+                  userName={userName || 'You'}
+                  onBack={backToSharedHub}
+                />
+              </div>
+            )}
+
+            {activeTab === 'shared' && sharedTool === 'gift' && (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <GiftPoolViewClient
                   contacts={contacts}
                   userName={userName || 'You'}
                   onBack={backToSharedHub}
@@ -3566,7 +3767,7 @@ export default function Dashboard() {
                 onClick={openAddFriends}
                 className="pointer-events-auto inline-flex min-h-12 items-center gap-2.5 rounded-2xl pl-3.5 pr-4 py-2.5 text-sm font-bold active:scale-[0.97] transition-transform"
                 style={{
-                  background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #0f766e) 100%)',
+                  background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #00376b) 100%)',
                   color: 'var(--primary-foreground)',
                   boxShadow: '0 10px 28px color-mix(in srgb, var(--primary) 38%, transparent), inset 0 1px 0 rgba(255,255,255,0.2)',
                   border: '1px solid color-mix(in srgb, var(--primary) 55%, white)',
@@ -3659,7 +3860,7 @@ export default function Dashboard() {
                     onClick={() => void handleImportContacts()}
                     className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
                     style={{
-                      background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #0f766e) 100%)',
+                      background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #00376b) 100%)',
                       color: 'var(--primary-foreground)',
                       boxShadow: '0 8px 22px color-mix(in srgb, var(--primary) 32%, transparent)',
                     }}
@@ -3690,7 +3891,7 @@ export default function Dashboard() {
                         ? 'rgba(16,185,129,0.1)'
                         : importStatus.type === 'info'
                           ? 'var(--accent)'
-                          : 'rgba(244,63,94,0.1)',
+                          : 'rgba(237,73,86,0.1)',
                     color:
                       importStatus.type === 'success'
                         ? 'var(--emerald)'
@@ -3798,7 +3999,7 @@ export default function Dashboard() {
                             className="flex-1 px-3 py-2 text-xs font-bold transition-all"
                             style={{
                               background: contactInitialType === t ? (t === 'credit' ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)') : 'var(--bg-raised)',
-                              color: contactInitialType === t ? (t === 'credit' ? '#6ee7b7' : '#fda4af') : 'var(--text-muted)',
+                              color: contactInitialType === t ? (t === 'credit' ? '#1ec28f' : '#f56073') : 'var(--text-muted)',
                             }}>
                             {t === 'credit' ? 'They owe you' : 'You owe them'}
                           </button>
@@ -3818,7 +4019,16 @@ export default function Dashboard() {
                   style={{ background: 'var(--bg-raised)', color: 'var(--text-secondary)', border: '1px solid var(--border-soft)' }}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary flex-1">Save friend</button>
+                <button type="submit" disabled={isSavingContact} className="btn-primary flex-1 disabled:opacity-60">
+                  {isSavingContact ? (
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Saving…
+                    </span>
+                  ) : (
+                    'Save friend'
+                  )}
+                </button>
               </div>
             </form>
           </div>
@@ -3831,7 +4041,7 @@ export default function Dashboard() {
       {isAddTransactionOpen && (() => {
         const isGot = txType === 'got';
         const accent = isGot ? '#f43f5e' : '#10b981';
-        const accentSoft = isGot ? '#fb7185' : '#34d399';
+        const accentSoft = isGot ? '#ed4956' : '#00a878';
         const sheetBg = 'var(--bg-surface)';
 
         return (
@@ -3874,8 +4084,8 @@ export default function Dashboard() {
                 {/* Type toggle */}
                 <div className="grid grid-cols-2 gap-2">
                   {([
-                    { val: 'got' as const, label: 'Got', hint: 'Received', arrow: '↓', color: '#fb7185', grad: 'linear-gradient(135deg, #fb7185, #e11d48)' },
-                    { val: 'gave' as const, label: 'Gave', hint: 'Paid out', arrow: '↑', color: '#34d399', grad: 'linear-gradient(135deg, #34d399, #059669)' },
+                    { val: 'got' as const, label: 'Got', hint: 'Received', arrow: '↓', color: '#ed4956', grad: 'linear-gradient(135deg, #ed4956, #c13584)' },
+                    { val: 'gave' as const, label: 'Gave', hint: 'Paid out', arrow: '↑', color: '#00a878', grad: 'linear-gradient(135deg, #00a878, #007a58)' },
                   ] as const).map(({ val, label, hint, arrow, color, grad }) => {
                     const active = txType === val;
                     return (
@@ -4017,7 +4227,7 @@ export default function Dashboard() {
                         type="button"
                         onClick={() => setTxDueDate('')}
                         className="text-[10px] font-bold"
-                        style={{ color: '#fda4af' }}
+                        style={{ color: '#f56073' }}
                       >
                         Clear
                       </button>
@@ -4042,12 +4252,20 @@ export default function Dashboard() {
                   </button>
                   <button
                     type="submit"
-                    className="flex-[1.4] py-3.5 rounded-2xl font-bold text-sm text-white active:scale-[0.98] transition-transform"
+                    disabled={isSavingTx}
+                    className="flex-[1.4] py-3.5 rounded-2xl font-bold text-sm text-white active:scale-[0.98] transition-transform disabled:opacity-60 inline-flex items-center justify-center gap-2"
                     style={{
                       background: isGot ? 'var(--rose)' : 'var(--emerald)',
                     }}
                   >
-                    {editingTransaction ? 'Save changes' : isGot ? 'Record Got' : 'Record Gave'}
+                    {isSavingTx ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                    {isSavingTx
+                      ? 'Saving…'
+                      : editingTransaction
+                        ? 'Save changes'
+                        : isGot
+                          ? 'Record Got'
+                          : 'Record Gave'}
                   </button>
                 </div>
               </form>
@@ -4076,7 +4294,16 @@ export default function Dashboard() {
             </div>
 
             <div className="p-5 overflow-y-auto scrollbar-thin">
-              <form id="edit-contact-form" onSubmit={handleEditContactSubmit} className="space-y-4">
+              <form
+                id="edit-contact-form"
+                method="post"
+                action="#"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleEditContactSubmit(e);
+                }}
+                className="space-y-4"
+              >
                 {selectedContact?.avatarLocked ? (
                   <div className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: 'var(--bg-raised)', border: '1px solid var(--border-soft)' }}>
                     <PersonAvatar
@@ -4135,7 +4362,7 @@ export default function Dashboard() {
                       type="button"
                       onClick={() => setContactDueDate('')}
                       className="text-[11px] font-bold"
-                      style={{ color: '#fda4af' }}
+                      style={{ color: '#f56073' }}
                     >
                       Clear due date
                     </button>
@@ -4145,8 +4372,20 @@ export default function Dashboard() {
             </div>
 
             <div className="p-5 shrink-0" style={{ background: 'var(--bg-raised)', borderTop: '1px solid var(--border-soft)' }}>
-              <button type="submit" form="edit-contact-form" className="btn-primary w-full ">
-                Save Changes
+              <button
+                type="button"
+                className="btn-primary w-full disabled:opacity-60"
+                disabled={isSavingContact}
+                onClick={() => void handleEditContactSubmit()}
+              >
+                {isSavingContact ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Saving…
+                  </span>
+                ) : (
+                  'Save Changes'
+                )}
               </button>
             </div>
           </div>
@@ -4240,11 +4479,11 @@ export default function Dashboard() {
             </div>
             <div className="p-5 overflow-y-auto space-y-3" style={{ maxHeight: '55vh' }}>
               {historyTx.deletedAt && (
-                <div className="rounded-2xl p-3 text-xs" style={{ background: 'rgba(244,63,94,0.1)', border: '1px solid rgba(244,63,94,0.25)', color: '#fda4af' }}>
+                <div className="rounded-2xl p-3 text-xs" style={{ background: 'rgba(237,73,86,0.1)', border: '1px solid rgba(237,73,86,0.25)', color: '#f56073' }}>
                   Soft-deleted {new Date(historyTx.deletedAt).toLocaleString('en-IN')}
                   <button type="button" onClick={() => handleRestoreTransaction(historyTx.id)}
                     className="mt-2 w-full py-2 rounded-xl font-bold text-xs text-white"
-                    style={{ background: 'linear-gradient(135deg,#34d399,#059669)' }}>
+                    style={{ background: 'linear-gradient(135deg,#00a878,#007a58)' }}>
                     Restore entry
                   </button>
                 </div>

@@ -6,14 +6,14 @@ import { cn } from '@/lib/utils';
 
 /** Brand-aligned palettes — tiny SVG via boring-avatars (~20KB). */
 const PALETTES = [
-  ['#0f766e', '#14b8a6', '#99f6e4', '#134e4a', '#f4f1ec'],
-  ['#115e59', '#2dd4bf', '#ccfbf1', '#0f3d3a', '#ebe6df'],
-  ['#0e7490', '#22d3ee', '#cffafe', '#164e63', '#f4f1ec'],
-  ['#3d4f47', '#5f6f68', '#dce8e4', '#14201c', '#fffcf7'],
-  ['#1e3a5f', '#3b82f6', '#bfdbfe', '#0f172a', '#f1f5f9'],
-  ['#5c4033', '#a16207', '#fde68a', '#292524', '#faf7f2'],
-  ['#064e3b', '#059669', '#a7f3d0', '#022c22', '#f0fdf4'],
-  ['#334155', '#64748b', '#e2e8f0', '#0f172a', '#f8fafc'],
+  ['#0095f6', '#4db5f9', '#b2e3fc', '#00376b', '#fafafa'],
+  ['#405de6', '#5851db', '#833ab4', '#c13584', '#fafafa'],
+  ['#e1306c', '#fd1d1d', '#f77737', '#fcaf45', '#fafafa'],
+  ['#262626', '#8e8e8e', '#dbdbdb', '#000000', '#ffffff'],
+  ['#00376b', '#0095f6', '#a8d9f7', '#001f3f', '#fafafa'],
+  ['#f58529', '#f77737', '#fcaf45', '#8a3b12', '#fff8f0'],
+  ['#00a878', '#1ec28f', '#a7f3d0', '#004d3a', '#f0fdf4'],
+  ['#737373', '#a8a8a8', '#efefef', '#262626', '#ffffff'],
 ] as const;
 
 const VARIANTS = ['beam', 'marble', 'ring', 'pixel', 'bauhaus', 'sunset'] as const;
@@ -141,13 +141,13 @@ export default function PersonAvatar({
 
 export function avatarToneClass(name: string) {
   const tones = [
-    'bg-[#0f766e]',
-    'bg-[#115e59]',
-    'bg-[#134e4a]',
-    'bg-[#1e3a36]',
-    'bg-[#0e7490]',
-    'bg-[#155e75]',
-    'bg-[#3d4f47]',
+    'bg-[#0095f6]',
+    'bg-[#405de6]',
+    'bg-[#833ab4]',
+    'bg-[#e1306c]',
+    'bg-[#f58529]',
+    'bg-[#00a878]',
+    'bg-[#262626]',
   ];
   return tones[hashSeed(name || '?') % tones.length];
 }

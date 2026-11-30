@@ -2,7 +2,7 @@ import { SITE_CREATOR, SITE_CREATOR_LINE, SITE_HANDLE, SITE_NAME } from '@/lib/s
 import { cn } from '@/lib/utils';
 
 type CreatorCreditProps = {
-  /** compact = single muted line; hero = teal uppercase eyebrow */
+  /** compact = single muted line; hero = accent uppercase eyebrow */
   variant?: 'compact' | 'hero' | 'inline';
   className?: string;
   /** Show product name before creator */

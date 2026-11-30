@@ -65,23 +65,23 @@ function kindMeta(kind: ActivityKind): {
 } {
   switch (kind) {
     case 'tx_create':
-      return { icon: ArrowUpRight, tone: '#0f766e', soft: 'rgba(15,118,110,0.12)' };
+      return { icon: ArrowUpRight, tone: '#0095f6', soft: 'rgba(0,149,246,0.12)' };
     case 'tx_update':
-      return { icon: Pencil, tone: '#0e7490', soft: 'rgba(14,116,144,0.12)' };
+      return { icon: Pencil, tone: '#405de6', soft: 'rgba(64,93,230,0.12)' };
     case 'tx_delete':
-      return { icon: Trash2, tone: '#c23b4a', soft: 'rgba(194,59,74,0.12)' };
+      return { icon: Trash2, tone: '#ed4956', soft: 'rgba(237,73,86,0.12)' };
     case 'tx_restore':
-      return { icon: RotateCcw, tone: '#047857', soft: 'rgba(4,120,87,0.12)' };
+      return { icon: RotateCcw, tone: '#00a878', soft: 'rgba(0,168,120,0.12)' };
     case 'contact_created':
-      return { icon: UserPlus, tone: '#0f766e', soft: 'rgba(15,118,110,0.12)' };
+      return { icon: UserPlus, tone: '#0095f6', soft: 'rgba(0,149,246,0.12)' };
     case 'trip_created':
-      return { icon: MapPin, tone: '#0e7490', soft: 'rgba(14,116,144,0.12)' };
+      return { icon: MapPin, tone: '#405de6', soft: 'rgba(64,93,230,0.12)' };
     case 'expense_added':
-      return { icon: Wallet, tone: '#b45309', soft: 'rgba(180,83,9,0.12)' };
+      return { icon: Wallet, tone: '#f58529', soft: 'rgba(245,133,41,0.12)' };
     case 'settlement_paid':
-      return { icon: Split, tone: '#047857', soft: 'rgba(4,120,87,0.12)' };
+      return { icon: Split, tone: '#00a878', soft: 'rgba(0,168,120,0.12)' };
     default:
-      return { icon: Clock3, tone: '#5f6f68', soft: 'rgba(95,111,104,0.12)' };
+      return { icon: Clock3, tone: '#8e8e8e', soft: 'rgba(142,142,142,0.12)' };
   }
 }
 
@@ -418,7 +418,7 @@ export default function ActivityFeed({
               border: '1px dashed rgba(180,83,9,0.35)',
             }}
           >
-            <p className="text-[11px] font-bold" style={{ color: '#b45309' }}>
+            <p className="text-[11px] font-bold" style={{ color: '#f58529' }}>
               Includes practice examples
             </p>
             <p className="text-[10px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
@@ -524,7 +524,7 @@ export default function ActivityFeed({
                                   className="shrink-0 text-[8px] font-bold uppercase px-1.5 py-0.5 rounded"
                                   style={{
                                     background: 'rgba(180,83,9,0.14)',
-                                    color: '#b45309',
+                                    color: '#f58529',
                                     border: '1px dashed rgba(180,83,9,0.4)',
                                   }}
                                 >

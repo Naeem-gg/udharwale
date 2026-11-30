@@ -3,7 +3,7 @@
 export type DashboardTab = 'ledgers' | 'shared' | 'activity' | 'insights' | 'settings';
 
 /** Nested tool inside the Shared hub. */
-export type SharedTool = 'trips' | 'split';
+export type SharedTool = 'trips' | 'split' | 'gift';
 
 export type DashboardNavState = {
   tab: DashboardTab;
@@ -13,7 +13,7 @@ export type DashboardNavState = {
 };
 
 function parseTool(raw: string | null): SharedTool | null {
-  if (raw === 'trips' || raw === 'split') return raw;
+  if (raw === 'trips' || raw === 'split' || raw === 'gift') return raw;
   return null;
 }
 

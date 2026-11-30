@@ -501,7 +501,7 @@ export default function SharedTripClient({ token }: { token: string }) {
                             <span style={{ color: 'var(--emerald)' }}>{st.toName}</span>
                           </p>
                           {isPartial && (
-                            <p className="text-[11px] mt-0.5" style={{ color: '#b45309' }}>
+                            <p className="text-[11px] mt-0.5" style={{ color: '#f58529' }}>
                               {currency}
                               {(st.paidAmount || 0).toLocaleString('en-IN')} paid ·{' '}
                               {currency}

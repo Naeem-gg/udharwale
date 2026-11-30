@@ -584,7 +584,7 @@ export default function TripExpensesView({
         id: 'p_you',
         name: `${userName || 'You'}`,
         isCurrentUser: true,
-        avatarColor: 'bg-[#0f766e]',
+        avatarColor: 'bg-[#0095f6]',
       },
     ];
 
@@ -596,7 +596,7 @@ export default function TripExpensesView({
           name: contact.name,
           contactId: contact.id,
           phone: contact.phone,
-          avatarColor: 'bg-[#0f766e]',
+          avatarColor: 'bg-[#0095f6]',
         });
       }
     });
@@ -611,7 +611,7 @@ export default function TripExpensesView({
           participants.push({
             id: 'p_custom_' + Date.now() + '_' + i,
             name,
-            avatarColor: 'bg-[#3d4f47]',
+            avatarColor: 'bg-[#262626]',
           });
         }
       });
@@ -935,7 +935,7 @@ export default function TripExpensesView({
                       border: '1px dashed rgba(180,83,9,0.35)',
                     }}
                   >
-                    <p className="text-[11px] font-bold" style={{ color: '#b45309' }}>
+                    <p className="text-[11px] font-bold" style={{ color: '#f58529' }}>
                       Practice trip — not a real vacation
                     </p>
                     <p className="text-[10px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
@@ -967,7 +967,7 @@ export default function TripExpensesView({
                           className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
                           style={{
                             background: 'rgba(180,83,9,0.14)',
-                            color: '#b45309',
+                            color: '#f58529',
                             border: '1px dashed rgba(180,83,9,0.4)',
                           }}
                         >
@@ -1029,7 +1029,7 @@ export default function TripExpensesView({
                         className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
                         style={{
                           background: 'rgba(180,83,9,0.14)',
-                          color: '#b45309',
+                          color: '#f58529',
                           border: '1px dashed rgba(180,83,9,0.4)',
                         }}
                       >
@@ -1071,7 +1071,7 @@ export default function TripExpensesView({
                   border: '1px dashed rgba(180,83,9,0.35)',
                 }}
               >
-                <p className="text-[11px] font-semibold" style={{ color: '#b45309' }}>
+                <p className="text-[11px] font-semibold" style={{ color: '#f58529' }}>
                   This is a practice trip with made-up expenses — not real money.
                 </p>
               </div>
@@ -1192,7 +1192,7 @@ export default function TripExpensesView({
                                   <span style={{ color: 'var(--emerald)' }}>{st.toName}</span>
                                 </p>
                                 {isPartial && (
-                                  <p className="text-[11px] mt-0.5" style={{ color: '#b45309' }}>
+                                  <p className="text-[11px] mt-0.5" style={{ color: '#f58529' }}>
                                     {currency}
                                     {(st.paidAmount || 0).toLocaleString('en-IN')} paid · {currency}
                                     {remaining.toLocaleString('en-IN')} left

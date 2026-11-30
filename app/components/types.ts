@@ -21,12 +21,12 @@ export const LEDGER_CATEGORY_CONFIG: Record<
   LedgerCategory,
   { label: string; icon: string; tone: string }
 > = {
-  food: { label: 'Food', icon: '', tone: '#b45309' },
-  travel: { label: 'Travel', icon: '', tone: '#0e7490' },
-  rent: { label: 'Rent', icon: '', tone: '#0f766e' },
-  business: { label: 'Business', icon: '', tone: '#047857' },
-  personal: { label: 'Personal', icon: '', tone: '#0e7490' },
-  other: { label: 'Other', icon: '', tone: '#5f6f68' },
+  food: { label: 'Food', icon: '', tone: '#f58529' },
+  travel: { label: 'Travel', icon: '', tone: '#405de6' },
+  rent: { label: 'Rent', icon: '', tone: '#0095f6' },
+  business: { label: 'Business', icon: '', tone: '#00a878' },
+  personal: { label: 'Personal', icon: '', tone: '#833ab4' },
+  other: { label: 'Other', icon: '', tone: '#8e8e8e' },
 };
 
 export interface TxHistoryEntry {
