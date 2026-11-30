@@ -89,8 +89,6 @@
   --shadow-glow: none;
   --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.08);
 
-  /* Instagram story-style accent gradient */
-  --ig-gradient: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
 }
 
 html.dark {
@@ -566,25 +564,18 @@ html.dark .input-field {
 /* ===================== SKELETON ===================== */
 .skeleton {
   border-radius: 8px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--text-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--text-primary) 9%, transparent) 50%,
-    color-mix(in srgb, var(--text-primary) 4%, transparent) 100%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.5s ease-in-out infinite;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
 .shimmer-bg {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--text-primary) 4%, transparent) 0%,
-    color-mix(in srgb, var(--text-primary) 9%, transparent) 50%,
-    color-mix(in srgb, var(--text-primary) 4%, transparent) 100%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.6s ease-in-out infinite;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
 }
 
 /* ===================== BILL SPLIT ===================== */
@@ -642,12 +633,7 @@ html.dark .input-field {
 }
 
 .uw-shine::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.38) 50%, transparent 68%);
-  animation: uw-shine 2.4s ease-in-out infinite;
-  pointer-events: none;
+  content: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

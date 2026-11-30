@@ -3,12 +3,13 @@
 import React, { useRef, useState } from 'react';
 import { Check, Copy, Download, Loader2, Share2, X } from 'lucide-react';
 import { toPng } from 'html-to-image';
-import { SITE_CREATOR, SITE_HANDLE, SITE_ICON, SITE_NAME } from '@/lib/seo';
-import {
-  LEDGER_CATEGORIES,
-  LEDGER_CATEGORY_CONFIG,
-  Transaction,
-} from './types';
+import { SITE_ICON } from '@/lib/seo';
+import { Transaction } from './types';
+import TransactionReceiptCard, {
+  getReceiptPaperColor,
+  inlineReceiptThemeVars,
+  receiptShortRef,
+} from './TransactionReceiptCard';
 
 export type TransactionSharePayload = {
   transaction: Transaction;
@@ -24,24 +25,6 @@ type Props = {
   onClose: () => void;
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 };
-
-function formatLongDate(dateStr: string) {
-  return new Date(`${dateStr}T12:00:00`).toLocaleDateString('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function shortRef(id: string) {
-  const clean = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  return `UW${clean.slice(-8) || Date.now().toString(36).toUpperCase()}`;
-}
-
-function modeLabel(mode: string) {
-  return mode === 'Online Transfer' ? 'Online / UPI' : 'Cash';
-}
 
 function modePhrase(mode: string) {
   return mode === 'Online Transfer' ? 'on UPI' : 'in cash';
@@ -61,8 +44,8 @@ export function buildTransactionShareMessage({
     ? `Hey! I paid you ${amount} ${via} and logged it in Udharwale`
     : `Hey! I got ${amount} from you ${via} and logged it in Udharwale`;
 
-  if (remarks) text += ` for ${remarks}`;
   text += '.';
+  if (remarks) text += ` remark: ${remarks}`;
 
   if (chatLink) {
     text += `\n\nClick the link to see our chat:\n${chatLink}`;
@@ -84,26 +67,8 @@ export default function TransactionShareSheet({
   if (!open || !data) return null;
 
   const { transaction, contactName, userName } = data;
-  const isGave = transaction.type === 'gave';
-  const amountLabel = `₹${transaction.amount.toLocaleString('en-IN')}`;
-  const mode = modeLabel(transaction.mode);
-  const category =
-    LEDGER_CATEGORY_CONFIG[
-      transaction.category && LEDGER_CATEGORIES.includes(transaction.category)
-        ? transaction.category
-        : 'other'
-    ].label;
-  const ref = shortRef(transaction.id);
+  const ref = receiptShortRef(transaction.id);
   const caption = buildTransactionShareMessage(data);
-  const ink = '#262626';
-  const muted = '#8e8e8e';
-  const paper = '#ffffff';
-  const line = 'rgba(0,0,0,0.12)';
-  const accent = isGave ? '#0095f6' : '#ed4956';
-  const accentSoft = isGave ? 'rgba(0,149,246,0.12)' : 'rgba(237,73,86,0.1)';
-  const fromName = isGave ? userName || 'You' : contactName;
-  const toName = isGave ? contactName : userName || 'You';
-  const statusLabel = isGave ? 'You gave' : 'You got';
 
   const ensureLogoLoaded = () =>
     new Promise<void>((resolve) => {
@@ -116,10 +81,11 @@ export default function TransactionShareSheet({
   const capturePng = async () => {
     if (!cardRef.current) throw new Error('Card not ready');
     await ensureLogoLoaded();
+    inlineReceiptThemeVars(cardRef.current);
     return toPng(cardRef.current, {
       cacheBust: true,
       pixelRatio: 2,
-      backgroundColor: paper,
+      backgroundColor: getReceiptPaperColor(),
     });
   };
 
@@ -166,24 +132,14 @@ export default function TransactionShareSheet({
       const dataUrl = await capturePng();
       const file = await dataUrlToFile(dataUrl, `udharwale-${ref.toLowerCase()}.png`);
 
-      if (typeof navigator.share === 'function') {
-        const withImageAndCaption = { files: [file], text: caption };
-        if (navigator.canShare?.(withImageAndCaption) || navigator.canShare?.({ files: [file] })) {
-          await navigator.share(withImageAndCaption);
-          showToast('Shared', 'success');
-          return;
-        }
-        await navigator.share({ text: caption });
-        showToast('Shared', 'success');
-        return;
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: caption, title: 'Udharwale receipt' });
+      } else if (navigator.share) {
+        await navigator.share({ text: caption, title: 'Udharwale receipt' });
+      } else {
+        await navigator.clipboard.writeText(caption);
+        showToast('Caption copied (share not available)', 'info');
       }
-
-      await navigator.clipboard.writeText(caption);
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `udharwale-${ref.toLowerCase()}.png`;
-      a.click();
-      showToast('Caption copied · image downloaded', 'success');
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;
       console.error(err);
@@ -192,13 +148,6 @@ export default function TransactionShareSheet({
       setBusy(null);
     }
   };
-
-  const metaBits = [
-    { label: 'Date', value: formatLongDate(transaction.date) },
-    { label: 'Mode', value: mode },
-    { label: 'Category', value: category },
-    { label: 'Ref', value: ref },
-  ];
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center">
@@ -209,308 +158,41 @@ export default function TransactionShareSheet({
       />
 
       <div
-        className="relative w-full max-w-md overflow-hidden flex flex-col"
-        style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-soft)',
-          borderRadius: '24px 24px 0 0',
-          maxHeight: '94vh',
-          boxShadow: '0 -16px 48px rgba(20,32,28,0.14)',
-        }}
+        className="relative w-full max-w-md max-h-[92dvh] flex flex-col rounded-t-[20px] sm:rounded-[20px] overflow-hidden animate-slide-up"
+        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-soft)' }}
       >
         <div
-          className="shrink-0 px-5 pt-4 pb-3"
-          style={{
-            background:
-              'linear-gradient(165deg, rgba(15,118,110,0.12) 0%, rgba(15,118,110,0.03) 55%, transparent 100%)',
-            borderBottom: '1px solid var(--border-soft)',
-          }}
+          className="shrink-0 flex items-center justify-between gap-3 px-4 pt-4 pb-3"
+          style={{ borderBottom: '1px solid var(--border-soft)' }}
         >
-          <div
-            className="mx-auto mb-3 h-1 w-10 rounded-full sm:hidden"
-            style={{ background: 'var(--border-soft)' }}
-          />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p
-                className="text-[10px] font-bold uppercase tracking-[0.14em]"
-                style={{ color: 'var(--primary)' }}
-              >
-                Payment receipt
-              </p>
-              <h3 className="text-lg font-extrabold leading-tight" style={{ color: 'var(--text-primary)' }}>
-                Share this entry
-              </h3>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Image + note + chat link — pick who gets it
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 w-9 rounded-xl inline-flex items-center justify-center shrink-0"
-              style={{ background: 'var(--bg-raised)', color: 'var(--text-muted)' }}
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="min-w-0">
+            <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              Share receipt
+            </p>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Image + caption for WhatsApp
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 w-9 rounded-xl inline-flex items-center justify-center shrink-0"
+            style={{ background: 'var(--bg-raised)', color: 'var(--text-muted)' }}
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           <div className="flex justify-center">
-            <div
+            <TransactionReceiptCard
               ref={cardRef}
-              style={{
-                width: 340,
-                background: paper,
-                borderRadius: 22,
-                overflow: 'hidden',
-                fontFamily: 'Manrope, ui-sans-serif, system-ui, sans-serif',
-                color: ink,
-                border: `1px solid ${line}`,
-                boxShadow: '0 18px 40px rgba(20,32,28,0.12)',
-              }}
-            >
-              {/* Brand band */}
-              <div
-                style={{
-                  background: `linear-gradient(135deg, ${accent} 0%, ${isGave ? '#00376b' : '#c13584'} 100%)`,
-                  padding: '18px 20px 16px',
-                  color: '#fff',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={SITE_ICON}
-                      alt=""
-                      width={36}
-                      height={36}
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 10,
-                        display: 'block',
-                        flexShrink: 0,
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-                      }}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 13,
-                          fontWeight: 800,
-                          letterSpacing: '-0.02em',
-                        }}
-                      >
-                        {SITE_NAME}
-                      </p>
-                      <p style={{ margin: '2px 0 0', fontSize: 10, fontWeight: 600, opacity: 0.85 }}>
-                        by {SITE_CREATOR} · {SITE_HANDLE}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 800,
-                      letterSpacing: '0.06em',
-                      textTransform: 'uppercase',
-                      padding: '6px 10px',
-                      borderRadius: 999,
-                      background: 'rgba(255,255,255,0.2)',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {statusLabel}
-                  </span>
-                </div>
-              </div>
-
-              {/* Amount hero */}
-              <div style={{ padding: '22px 22px 8px', textAlign: 'center' }}>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: '0.12em',
-                    textTransform: 'uppercase',
-                    color: muted,
-                  }}
-                >
-                  Amount
-                </p>
-                <p
-                  style={{
-                    margin: '8px 0 0',
-                    fontSize: 42,
-                    fontWeight: 800,
-                    letterSpacing: '-0.04em',
-                    lineHeight: 1,
-                    color: accent,
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {amountLabel}
-                </p>
-                {transaction.remark?.trim() ? (
-                  <p
-                    style={{
-                      margin: '12px auto 0',
-                      maxWidth: 280,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      lineHeight: 1.4,
-                      color: ink,
-                      wordBreak: 'break-word',
-                    }}
-                  >
-                    {transaction.remark.trim()}
-                  </p>
-                ) : null}
-              </div>
-
-              {/* From → To */}
-              <div style={{ padding: '16px 22px 6px' }}>
-                <div
-                  style={{
-                    borderRadius: 16,
-                    background: accentSoft,
-                    padding: '14px 16px',
-                    display: 'grid',
-                    gap: 10,
-                  }}
-                >
-                  <div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 10,
-                        fontWeight: 700,
-                        letterSpacing: '0.1em',
-                        textTransform: 'uppercase',
-                        color: muted,
-                      }}
-                    >
-                      From
-                    </p>
-                    <p
-                      style={{
-                        margin: '4px 0 0',
-                        fontSize: 15,
-                        fontWeight: 800,
-                        lineHeight: 1.3,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {fromName}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'center' }}>
-                    <div
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 999,
-                        background: accent,
-                        color: '#fff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 14,
-                        fontWeight: 800,
-                        lineHeight: 1,
-                      }}
-                    >
-                      ↓
-                    </div>
-                  </div>
-                  <div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 10,
-                        fontWeight: 700,
-                        letterSpacing: '0.1em',
-                        textTransform: 'uppercase',
-                        color: muted,
-                      }}
-                    >
-                      To
-                    </p>
-                    <p
-                      style={{
-                        margin: '4px 0 0',
-                        fontSize: 15,
-                        fontWeight: 800,
-                        lineHeight: 1.3,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {toName}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Meta grid */}
-              <div style={{ padding: '14px 22px 20px' }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 10,
-                  }}
-                >
-                  {metaBits.map((row) => (
-                    <div
-                      key={row.label}
-                      style={{
-                        borderRadius: 12,
-                        border: `1px solid ${line}`,
-                        padding: '10px 12px',
-                        background: 'rgba(20,32,28,0.02)',
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 10,
-                          fontWeight: 700,
-                          letterSpacing: '0.08em',
-                          textTransform: 'uppercase',
-                          color: muted,
-                        }}
-                      >
-                        {row.label}
-                      </p>
-                      <p
-                        style={{
-                          margin: '4px 0 0',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          lineHeight: 1.35,
-                          wordBreak: 'break-word',
-                        }}
-                      >
-                        {row.value}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+              transaction={transaction}
+              contactName={contactName}
+              userName={userName}
+              width={340}
+            />
           </div>
 
           <div
@@ -549,8 +231,8 @@ export default function TransactionShareSheet({
             disabled={!!busy}
             className="w-full h-12 rounded-2xl text-sm font-bold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
             style={{
-              background: 'linear-gradient(135deg, #0095f6 0%, #00376b 100%)',
-              boxShadow: '0 10px 24px rgba(15,118,110,0.28)',
+              background: 'var(--primary)',
+              boxShadow: '0 10px 24px rgba(0,149,246,0.28)',
             }}
           >
             {busy === 'share' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}

@@ -311,7 +311,7 @@ export default function AccountPanel({
                 onClick={onShareApp}
                 className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.99] transition-transform"
                 style={{
-                  background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary) 14%, var(--bg-surface)) 0%, var(--bg-surface) 100%)',
+                  background: 'color-mix(in srgb, var(--primary) 10%, var(--bg-surface))',
                   border: '1px solid color-mix(in srgb, var(--primary) 28%, var(--border-soft))',
                 }}
               >

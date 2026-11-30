@@ -151,7 +151,7 @@ export default function LedgerSharePreviewSheet({
             className="flex-[1.35] h-12 rounded-2xl text-sm font-bold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
             style={{
               background:
-                'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #00376b) 100%)',
+                'var(--primary)',
               boxShadow: '0 8px 20px color-mix(in srgb, var(--primary) 28%, transparent)',
             }}
           >

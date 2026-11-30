@@ -294,7 +294,7 @@ export default function ContactProfilePanel({
             aria-hidden
             className="pointer-events-none absolute inset-x-0 -top-6 h-40"
             style={{
-              background: `radial-gradient(ellipse 75% 85% at 50% 0%, color-mix(in srgb, ${accent} 14%, transparent) 0%, transparent 70%)`,
+              background: 'var(--bg-surface)',
             }}
           />
 

@@ -29,6 +29,7 @@ import ConfirmDialog from './ConfirmDialog';
 import AccountPanel from './AccountPanel';
 import ActivityFeed from './ActivityFeed';
 import ContactProfilePanel from './ContactProfilePanel';
+import TransactionDetailPanel from './TransactionDetailPanel';
 import AvatarPicker from './AvatarPicker';
 import PersonAvatar from './PersonAvatar';
 import { presetFromFallback, randomAvatarPreset, type AvatarPresetId } from '@/lib/avatar-presets';
@@ -65,15 +66,7 @@ import {
   AccountPanelSkeleton,
   FriendsListSkeleton,
 } from './Skeleton';
-import {
-  Clock3,
-  History,
-  Loader2,
-  Pencil,
-  Share2,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Loader2, Share2 } from 'lucide-react';
 
 // Custom CSS-based Confetti Particle component for settlements
 interface ConfettiParticle {
@@ -2320,185 +2313,6 @@ export default function Dashboard() {
         }}
       />
 
-      {detailTx && selectedContact && (() => {
-        const isGave = detailTx.type === 'gave';
-        const accent = isGave ? 'var(--emerald)' : 'var(--rose)';
-        const cat =
-          LEDGER_CATEGORY_CONFIG[
-            detailTx.category && LEDGER_CATEGORIES.includes(detailTx.category)
-              ? detailTx.category
-              : 'other'
-          ];
-        const actions = [
-          {
-            key: 'share',
-            label: 'Share',
-            icon: Share2,
-            color: 'var(--primary)',
-            onClick: () => {
-              const tx = detailTx;
-              const contact = selectedContact;
-              setDetailTx(null);
-              void (async () => {
-                let chatLink: string | null = null;
-                try {
-                  chatLink = await getOrCreateShareUrl(contact.id);
-                } catch {
-                  chatLink = null;
-                }
-                setTxSharePayload({
-                  transaction: tx,
-                  contactName: contact.name,
-                  userName: userName || 'You',
-                  contactPhone: contact.phone || null,
-                  chatLink,
-                });
-              })();
-            },
-          },
-          {
-            key: 'edit',
-            label: 'Edit',
-            icon: Pencil,
-            color: 'var(--text-secondary)',
-            onClick: () => {
-              handleOpenEditTx(detailTx);
-              setDetailTx(null);
-            },
-          },
-          {
-            key: 'history',
-            label: 'History',
-            icon: History,
-            color: 'var(--text-muted)',
-            onClick: () => {
-              setHistoryTx(detailTx);
-              setDetailTx(null);
-            },
-          },
-          {
-            key: 'delete',
-            label: 'Delete',
-            icon: Trash2,
-            color: 'var(--rose)',
-            onClick: () => {
-              const id = detailTx.id;
-              setDetailTx(null);
-              void handleDeleteTransaction(id);
-            },
-          },
-        ] as const;
-
-        return (
-          <div className="fixed inset-0 z-[55] flex items-end sm:items-center justify-center">
-            <div
-              className="absolute inset-0"
-              style={{ background: 'rgba(0,0,0,0.45)' }}
-              onClick={() => setDetailTx(null)}
-            />
-            <div
-              className="relative w-full max-w-md rounded-t-[20px] sm:rounded-[20px] overflow-hidden animate-slide-up"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-soft)' }}
-            >
-              <div
-                className="flex items-start justify-between gap-3 px-5 pt-4 pb-3"
-                style={{ borderBottom: '1px solid var(--border-soft)' }}
-              >
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: accent }}>
-                    {isGave ? 'You gave' : 'You got'} · {selectedContact.name}
-                  </p>
-                  <p className="text-3xl font-bold tabular-nums mt-1 leading-none" style={{ color: accent }}>
-                    ₹{detailTx.amount.toLocaleString('en-IN')}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailTx(null)}
-                  className="h-9 w-9 rounded-xl inline-flex items-center justify-center shrink-0"
-                  style={{ background: 'var(--bg-raised)', color: 'var(--text-muted)' }}
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="px-5 py-4 space-y-3">
-                {detailTx.remark ? (
-                  <p className="text-sm font-medium leading-snug" style={{ color: 'var(--text-primary)' }}>
-                    {detailTx.remark}
-                  </p>
-                ) : null}
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    { label: 'Date', value: formatEventDate(detailTx.date) },
-                    { label: 'Mode', value: detailTx.mode === 'Online Transfer' ? 'Online' : 'Cash' },
-                    { label: 'Category', value: cat.label },
-                    {
-                      label: 'Due',
-                      value: detailTx.dueDate ? formatEventDate(detailTx.dueDate) : '—',
-                    },
-                  ].map((row) => (
-                    <div
-                      key={row.label}
-                      className="rounded-xl px-3 py-2.5"
-                      style={{ background: 'var(--bg-raised)', border: '1px solid var(--border-soft)' }}
-                    >
-                      <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        {row.label}
-                      </p>
-                      <p className="text-sm font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                        {row.value}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                {detailTx.dueDate ? (
-                  <p className="text-xs inline-flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-                    <Clock3 className="w-3.5 h-3.5" />
-                    Due {formatEventDate(detailTx.dueDate)}
-                  </p>
-                ) : null}
-              </div>
-
-              <div
-                className="grid grid-cols-4 gap-2 px-4 pt-2"
-                style={{
-                  borderTop: '1px solid var(--border-soft)',
-                  paddingBottom: 'max(0.85rem, env(safe-area-inset-bottom))',
-                }}
-              >
-                {actions.map(({ key, label, icon: Icon, color, onClick }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={onClick}
-                    className="flex flex-col items-center gap-1.5 py-2.5 rounded-xl active:opacity-80"
-                    style={{ background: 'var(--bg-raised)' }}
-                  >
-                    <span
-                      className="h-10 w-10 rounded-full inline-flex items-center justify-center"
-                      style={{
-                        background: key === 'delete' ? 'rgba(194,59,74,0.1)' : 'var(--bg-surface)',
-                        color,
-                        border: '1px solid var(--border-soft)',
-                      }}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                      {label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
       {securityModal && securityModalCopy && (
         <div className="fixed inset-0 z-50 flex items-end justify-center">
           <div
@@ -2628,6 +2442,48 @@ export default function Dashboard() {
           className="relative flex h-full min-h-0 w-full max-w-md flex-col overflow-hidden"
           style={{ background: 'var(--bg-base)', borderLeft: '1px solid var(--border-soft)', borderRight: '1px solid var(--border-soft)' }}
         >
+          {detailTx && selectedContact && (
+            <TransactionDetailPanel
+              transaction={detailTx}
+              contact={selectedContact}
+              userName={userName || 'You'}
+              onClose={() => setDetailTx(null)}
+              onShare={() => {
+                const tx = detailTx;
+                const contact = selectedContact;
+                setDetailTx(null);
+                void (async () => {
+                  let chatLink: string | null = null;
+                  try {
+                    chatLink = await getOrCreateShareUrl(contact.id);
+                  } catch {
+                    chatLink = null;
+                  }
+                  setTxSharePayload({
+                    transaction: tx,
+                    contactName: contact.name,
+                    userName: userName || 'You',
+                    contactPhone: contact.phone || null,
+                    chatLink,
+                  });
+                })();
+              }}
+              onEdit={() => {
+                handleOpenEditTx(detailTx);
+                setDetailTx(null);
+              }}
+              onHistory={() => {
+                setHistoryTx(detailTx);
+                setDetailTx(null);
+              }}
+              onDelete={() => {
+                const id = detailTx.id;
+                setDetailTx(null);
+                void handleDeleteTransaction(id);
+              }}
+            />
+          )}
+
           {profileContact && (
             <ContactProfilePanel
               contact={profileContact}
@@ -2928,7 +2784,7 @@ export default function Dashboard() {
                         className="group inline-flex items-center gap-2.5 rounded-2xl px-5 py-3 text-sm font-bold animate-fade-slide-up active:scale-[0.98] transition-transform"
                         style={{
                           animationDelay: '0.2s',
-                          background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 72%, #00376b) 100%)',
+                          background: 'var(--primary)',
                           color: 'var(--primary-foreground)',
                           boxShadow: '0 8px 24px color-mix(in srgb, var(--primary) 35%, transparent)',
                         }}
@@ -3263,11 +3119,7 @@ export default function Dashboard() {
                   <div
                     ref={chatScrollRef}
                     className="flex-1 overflow-y-auto scrollbar-thin px-3 pt-16 pb-36 md:px-5"
-                    style={{
-                      background: 'var(--bg-base)',
-                      backgroundImage: 'radial-gradient(rgba(148,163,184,0.08) 1px, transparent 1px)',
-                      backgroundSize: '18px 18px',
-                    }}
+                    style={{ background: 'var(--bg-base)' }}
                   >
                     {selectedContact.isSample ? (
                       <div
@@ -3378,7 +3230,7 @@ export default function Dashboard() {
                     className="absolute bottom-0 inset-x-0 z-20 px-3 pt-2"
                     style={{
                       paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-                      background: 'linear-gradient(180deg, transparent 0%, var(--bg-base) 28%)',
+                      background: 'var(--bg-base)',
                     }}
                   >
                     {contactBal !== 0 ? (
@@ -3767,7 +3619,7 @@ export default function Dashboard() {
                 onClick={openAddFriends}
                 className="pointer-events-auto inline-flex min-h-12 items-center gap-2.5 rounded-2xl pl-3.5 pr-4 py-2.5 text-sm font-bold active:scale-[0.97] transition-transform"
                 style={{
-                  background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #00376b) 100%)',
+                  background: 'var(--primary)',
                   color: 'var(--primary-foreground)',
                   boxShadow: '0 10px 28px color-mix(in srgb, var(--primary) 38%, transparent), inset 0 1px 0 rgba(255,255,255,0.2)',
                   border: '1px solid color-mix(in srgb, var(--primary) 55%, white)',
@@ -3860,7 +3712,7 @@ export default function Dashboard() {
                     onClick={() => void handleImportContacts()}
                     className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
                     style={{
-                      background: 'linear-gradient(135deg, var(--primary) 0%, color-mix(in srgb, var(--primary) 70%, #00376b) 100%)',
+                      background: 'var(--primary)',
                       color: 'var(--primary-foreground)',
                       boxShadow: '0 8px 22px color-mix(in srgb, var(--primary) 32%, transparent)',
                     }}
@@ -4084,9 +3936,9 @@ export default function Dashboard() {
                 {/* Type toggle */}
                 <div className="grid grid-cols-2 gap-2">
                   {([
-                    { val: 'got' as const, label: 'Got', hint: 'Received', arrow: '↓', color: '#ed4956', grad: 'linear-gradient(135deg, #ed4956, #c13584)' },
-                    { val: 'gave' as const, label: 'Gave', hint: 'Paid out', arrow: '↑', color: '#00a878', grad: 'linear-gradient(135deg, #00a878, #007a58)' },
-                  ] as const).map(({ val, label, hint, arrow, color, grad }) => {
+                    { val: 'got' as const, label: 'Got', hint: 'Received', arrow: '↓', color: '#ed4956' },
+                    { val: 'gave' as const, label: 'Gave', hint: 'Paid out', arrow: '↑', color: '#00a878' },
+                  ] as const).map(({ val, label, hint, arrow, color }) => {
                     const active = txType === val;
                     return (
                       <button
@@ -4105,7 +3957,7 @@ export default function Dashboard() {
                         <span
                           className="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg font-bold"
                           style={{
-                            background: active ? grad : 'var(--bg-overlay)',
+                            background: active ? color : 'var(--bg-overlay)',
                             color: active ? 'white' : 'var(--text-muted)',
                             opacity: active ? 1 : 0.7,
                           }}
@@ -4483,7 +4335,7 @@ export default function Dashboard() {
                   Soft-deleted {new Date(historyTx.deletedAt).toLocaleString('en-IN')}
                   <button type="button" onClick={() => handleRestoreTransaction(historyTx.id)}
                     className="mt-2 w-full py-2 rounded-xl font-bold text-xs text-white"
-                    style={{ background: 'linear-gradient(135deg,#00a878,#007a58)' }}>
+                    style={{ background: '#00a878' }}>
                     Restore entry
                   </button>
                 </div>

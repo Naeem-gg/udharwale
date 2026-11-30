@@ -75,7 +75,7 @@ export default function CreditsPage() {
         className="pointer-events-none absolute inset-x-0 top-0 h-[42vh]"
         style={{
           background:
-            'radial-gradient(ellipse 80% 60% at 50% -10%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%)',
+            'var(--bg-base)',
         }}
         aria-hidden
       />
@@ -186,7 +186,7 @@ export default function CreditsPage() {
           className="mt-8 rounded-3xl px-5 py-6 text-center"
           style={{
             background:
-              'linear-gradient(165deg, color-mix(in srgb, var(--primary) 14%, var(--bg-surface)) 0%, var(--bg-surface) 55%)',
+              'color-mix(in srgb, var(--primary) 10%, var(--bg-surface))',
             border: '1px solid color-mix(in srgb, var(--primary) 22%, var(--border-soft))',
           }}
         >
